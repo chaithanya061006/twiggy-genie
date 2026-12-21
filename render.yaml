@@ -1,0 +1,54 @@
+# Render Blueprint template for Twiggy Genie (NOT deployed yet).
+# Review docs/DEPLOYMENT.md and rotate Neon DB password before connecting.
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerCommand: sh -c "uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75"
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: AGENT_TIMEOUT_SECONDS
+        value: "90"
+      - key: ORDER_STREAM_POLL_SECONDS
+        value: "2"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MCP_SERVER_URL
+        sync: false
+
+  - type: web
+    name: twiggy-genie-mcp
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerCommand: sh -c "uvicorn mcp_server.server:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75"
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: MCP_PATH
+        value: /mcp
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: MCP_ALLOWED_HOSTS
+        sync: false

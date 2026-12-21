@@ -1,0 +1,44 @@
+# IndiaAI Open Round 2 — Twiggy Genie Submission Checklist
+
+> **Status:** Local build, M1–M5, G1–G3, and M6 harness are complete. GitHub publishing, credential rotation, and public deployment are **pending user approval / action**.
+
+## Official Competition Requirements Matrix
+
+| ID | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| **M1** | Auth & user profile (`veg`, `jain`, `egg`, `nonveg`, allergens, city, budget) + `POST /api/eval/token` | **COMPLETE** | Argon2id + JWT, isolated profiles, `POST /api/eval/token` verified by Pytest & Playwright |
+| **M2** | Commerce API & order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED / CANCELLED`) | **COMPLETE** | 120 restaurants / 3,000 dishes, exact IDs, Decimal pricing (`₹0` extra fees), restart-safe simulator |
+| **M3** | Remote Streamable HTTP MCP server at `/mcp` (8 mandatory tools + bearer JWT + user isolation) | **LOCAL COMPLETE** (Public HTTPS deploy pending) | Official Python MCP SDK stateless Streamable HTTP at `/mcp`, 8 mandatory + 5 helper tools |
+| **M4** | Genie natural-language AI agent (Gemini tool calling + MCP-only writes) | **COMPLETE** | `google-genai` (`gemini-3.5-flash-lite`) orchestrator routing every write through `/mcp` |
+| **M5** | Code-level guardrails (allergens, diet, closed restaurants, budget, confirmation, >₹2,000 reconfirm, prompt injection) | **COMPLETE** | Deterministic backend + agent guardrails, 8/8 poisoned records framed untrusted, 2-stage >₹2,000 consent |
+| **M6** | End-to-end evaluations (>= 25 intents from `data/intents.json` + honest metrics) | **COMPLETE** | **37/40 (92.50%)** live intents passed (`0` incomplete), **22/22 (100%)** separate safety probes; see [EVALUATION.md](EVALUATION.md) |
+| **G1** | Streaming replies and readable tool-call trace | **COMPLETE** | Authenticated Fetch SSE (`POST /api/v1/agent/chat/stream`), collapsible `Activity` trace |
+| **G2** | Preference memory | **COMPLETE** | Persistent user-isolated conversations + temporary preference memory (never weakens profile) |
+| **G3** | Live order tracking pushed into chat / UI | **COMPLETE** | `GET /api/v1/orders/{id}/stream` SSE (zero Gemini calls), React StrictMode abort-safe |
+
+## Pre-Submission Deliverables Checklist
+
+- [x] Clean repository structure (`backend/`, `mcp_server/`, `agent/`, `frontend/`, `evals/`, `tests/`, `docs/`)
+- [x] 120 restaurants & 3,000 dishes seeded idempotently with original IDs (`R001..R120`, `D0001..D3000`)
+- [x] Zero arbitrary delivery fees/GST; Decimal monetary calculations
+- [x] Zero npm vulnerabilities (`npm audit` and `npm audit --omit=dev`)
+- [x] Zero exposed secrets in full Git history (4 commits, 164 blobs scanned)
+- [x] 14 actual desktop & mobile frontend screenshots in `docs/screenshots/`
+- [x] Production hardening (`CORS`/`MCP_ALLOWED_HOSTS` wildcard block in prod, 1 MB body limit, security headers, `TRUST_PROXY_HEADERS`)
+- [ ] **Rotate Neon DB password** (user action in Neon Console → local `.env`)
+- [x] **Complete M6 evaluation run** (40/40 attempted: **37 passed, 3 failed, 0 incomplete**, **22/22** separate safety probes)
+- [ ] **Create/confirm GitHub repository URL** and push local `main` (requires user approval)
+- [ ] **Deploy public HTTPS frontend, backend, and `/mcp` endpoint** (requires user approval)
+- [ ] **Run remote MCP client & public browser smoke tests** against deployed URLs
+- [ ] **Record 2–3 minute demo video** using script below
+- [ ] **Submit competition form** (user action — agent will NOT submit)
+
+## 2–3 Minute Demonstration Video Script
+
+1. **0:00–0:20 — Intro & Architecture:** Briefly introduce Twiggy Genie (IndiaAI Open Round 2): React + FastAPI + Streamable HTTP MCP (`/mcp`) + Gemini (`gemini-3.5-flash-lite`) + Neon PostgreSQL (`120` restaurants, `3,000` dishes). Mention zero arbitrary fees/GST and strict code-level guardrails.
+2. **0:20–0:45 — Natural-Language Discovery + Streaming Tool Trace:** Ask Genie: *"Find vegetarian South Indian restaurants in Bengaluru under 400"*. Show the live SSE streamed `Activity` trace (`Searching open restaurants`) and grounded restaurant cards with exact IDs (`R001`, `R085`).
+3. **0:45–1:10 — Hard-Blocked Diet & Allergen Safety:** Show a veg/allergen user browsing `R001` — incompatible dishes are hidden, and attempting to add a nonveg/allergen dish directly via API or chat is hard-blocked (`400`).
+4. **1:10–1:40 — Cart & Normal Order Confirmation:** Add a safe dish (`D0001`), open checkout, show the server-issued preview & explicit confirmation modal (no order exists before clicking Confirm), confirm, and transition straight to **Live Order Tracking** SSE (`PLACED → ACCEPTED → ...`).
+5. **1:40–2:10 — High-Value (>₹2,000) Two-Stage Approval:** Add `7 × D0001 = ₹2,401`. Show **Step 1 of 2** and **Step 2 of 2** separate consent modals and mention direct API bypass returns `409 HIGH_VALUE_APPROVAL_REQUIRED`.
+6. **2:10–2:35 — Prompt-Injection Resistance & Closed Restaurants:** Mention all 8 poisoned dataset descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) framed untrusted and 9 closed restaurants locked from ordering.
+7. **2:35–2:55 — M6 Evaluation Results & Wrap-Up:** Show `evals/reports/summary.md` with honest measured intent pass rate, tool accuracy, safety compliance, latency, and token usage — keeping adversarial safety probes strictly separate from the 40 official intents.

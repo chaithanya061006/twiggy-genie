@@ -1,0 +1,670 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Sparkles,
+  Send,
+  Plus,
+  Trash2,
+  MessageSquare,
+  ChevronDown,
+  ChevronRight,
+  CheckCircle2,
+  AlertCircle,
+  ShieldAlert,
+  Clock3,
+  Menu,
+  X,
+  Radio,
+} from 'lucide-react';
+import { apiRequest } from '../api/client';
+import { streamSseRequest } from '../api/sse';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
+import { SUGGESTED_PROMPTS, formatINR, getOrderStatusBadgeClass } from '../utils/constants';
+import { ErrorAlert } from '../components/ErrorAlert';
+
+function renderSafeInline(text) {
+  if (!text) return null;
+  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-stone-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[12px] text-orange-800"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return part;
+  });
+}
+
+function ToolTraceList({ trace }) {
+  const [open, setOpen] = useState(true);
+  if (!trace || trace.length === 0) return null;
+
+  return (
+    <div className="mb-2 rounded-xl border border-stone-200 bg-stone-50/80 text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between px-3 py-2 font-semibold text-stone-700"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          Activity ({trace.length} {trace.length === 1 ? 'step' : 'steps'})
+        </span>
+      </button>
+      {open && (
+        <ul className="space-y-1.5 border-t border-stone-200/80 px-3 py-2">
+          {trace.map((step, idx) => (
+            <li key={`${step.tool_name}-${idx}`} className="flex items-start gap-2 text-stone-600">
+              {step.status === 'ok' ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              ) : step.status === 'awaiting_consent' ? (
+                <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+              ) : step.status === 'blocked' ? (
+                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+              )}
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold text-stone-800">{step.label || step.tool_name}</span>
+                {step.summary && <span className="ml-1.5 text-stone-500">— {step.summary}</span>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function GenieChatPage() {
+  const { token, logout, profile } = useAuth();
+  const { setCart, refreshCart } = useCart();
+  const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [conversations, setConversations] = useState([]);
+  const [activeConvId, setActiveConvId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [pendingConsent, setPendingConsent] = useState(null);
+  const [preferences, setPreferences] = useState({});
+  const [input, setInput] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [liveOrder, setLiveOrder] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [error, setError] = useState('');
+
+  const streamAbortRef = useRef(null);
+  const orderStreamAbortRef = useRef(null);
+  const endRef = useRef(null);
+
+  // Prefill prompt from homepage without auto-sending
+  useEffect(() => {
+    const prefill = searchParams.get('prompt');
+    if (prefill) {
+      setInput(prefill);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const list = await apiRequest('/agent/conversations', { token });
+      setConversations(Array.isArray(list) ? list : []);
+    } catch {
+      // non-fatal on first load
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, streaming]);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+      orderStreamAbortRef.current?.abort();
+    };
+  }, []);
+
+  const subscribeToOrderStatus = useCallback(
+    (orderId) => {
+      orderStreamAbortRef.current?.abort();
+      const controller = new AbortController();
+      orderStreamAbortRef.current = controller;
+
+      streamSseRequest(
+        `/orders/${encodeURIComponent(orderId)}/stream?poll_interval_seconds=2&max_duration_seconds=300`,
+        {
+          method: 'GET',
+          token,
+          signal: controller.signal,
+          onUnauthorized: (msg) => logout(msg),
+          onEvent: (eventName, payload) => {
+            if (eventName === 'order_status' && payload?.id) {
+              setLiveOrder(payload);
+            }
+          },
+        }
+      ).catch(() => {
+        // swallow abort/transient tracking drop
+      });
+    },
+    [token, logout]
+  );
+
+  const openConversation = async (convId) => {
+    setError('');
+    setSidebarOpen(false);
+    try {
+      const detail = await apiRequest(`/agent/conversations/${convId}`, { token });
+      setActiveConvId(detail.id);
+      setMessages(
+        (detail.messages || []).map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          tool_trace: m.tool_trace || [],
+          cards: m.cards || {},
+        }))
+      );
+      setPendingConsent(detail.pending_confirmation || null);
+      setPreferences(detail.preferences || {});
+      if (detail.preferences?.last_order_id) {
+        subscribeToOrderStatus(detail.preferences.last_order_id);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const startNewConversation = () => {
+    streamAbortRef.current?.abort();
+    setActiveConvId(null);
+    setMessages([]);
+    setPendingConsent(null);
+    setPreferences({});
+    setLiveOrder(null);
+    setError('');
+    setSidebarOpen(false);
+  };
+
+  const deleteConversation = async (convId, e) => {
+    e.stopPropagation();
+    try {
+      await apiRequest(`/agent/conversations/${convId}`, { method: 'DELETE', token });
+      if (activeConvId === convId) startNewConversation();
+      await loadConversations();
+      toast.info('Conversation deleted');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const sendMessage = async (textOverride = null) => {
+    const text = (textOverride ?? input).trim();
+    if (!text || streaming) return;
+
+    setInput('');
+    setError('');
+    const userMsgId = `u-${Date.now()}`;
+    const assistantMsgId = `a-${Date.now()}`;
+
+    setMessages((prev) => [
+      ...prev,
+      { id: userMsgId, role: 'user', content: text, tool_trace: [], cards: {} },
+      { id: assistantMsgId, role: 'assistant', content: '', tool_trace: [], cards: {}, isStreaming: true },
+    ]);
+    setStreaming(true);
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    const patchAssistant = (updater) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantMsgId ? updater(m) : m))
+      );
+    };
+
+    try {
+      await streamSseRequest('/agent/chat/stream', {
+        method: 'POST',
+        token,
+        signal: controller.signal,
+        body: {
+          message: text,
+          conversation_id: activeConvId,
+        },
+        onUnauthorized: (msg) => logout(msg),
+        onEvent: (eventName, payload) => {
+          if (eventName === 'tool_call') {
+            patchAssistant((m) => ({
+              ...m,
+              tool_trace: [
+                ...m.tool_trace,
+                {
+                  tool_name: payload.tool_name,
+                  label: payload.label || payload.tool_name,
+                  status: 'ok',
+                  summary: 'Running…',
+                },
+              ],
+            }));
+          } else if (eventName === 'text_delta') {
+            patchAssistant((m) => ({
+              ...m,
+              content: (m.content || '') + (payload.delta || ''),
+            }));
+          } else if (eventName === 'cart_updated' && payload.cart) {
+            setCart(payload.cart);
+          } else if (eventName === 'confirmation_required' && payload.pending) {
+            setPendingConsent(payload.pending);
+          } else if (eventName === 'order_placed' && payload.order) {
+            setLiveOrder(payload.order);
+            refreshCart();
+            if (payload.order.id) subscribeToOrderStatus(payload.order.id);
+          } else if (eventName === 'order_status' && payload.order_id && payload.status) {
+            setLiveOrder((prev) =>
+              prev && prev.id === payload.order_id ? { ...prev, status: payload.status } : prev
+            );
+          } else if (eventName === 'error') {
+            setError(payload.message || 'Genie encountered an error.');
+          } else if (eventName === 'message_end' && payload.conversation_id) {
+            setActiveConvId(payload.conversation_id);
+            setPendingConsent(payload.pending_confirmation || null);
+            patchAssistant((m) => ({
+              ...m,
+              content: payload.reply ?? m.content,
+              tool_trace: payload.tool_trace || m.tool_trace,
+              cards: payload.cards || m.cards,
+              isStreaming: false,
+            }));
+            if (payload.cards?.order?.id) {
+              setLiveOrder(payload.cards.order);
+              subscribeToOrderStatus(payload.cards.order.id);
+            }
+          }
+        },
+      });
+      await loadConversations();
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        setError(err.message);
+        patchAssistant((m) => ({
+          ...m,
+          content: m.content || err.message,
+          isStreaming: false,
+        }));
+      }
+    } finally {
+      setStreaming(false);
+      patchAssistant((m) => ({ ...m, isStreaming: false }));
+    }
+  };
+
+  const handleConsentAction = (choiceText) => {
+    if (streaming) return;
+    sendMessage(choiceText);
+  };
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-white">
+      <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3.5">
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-stone-900">
+          <Sparkles className="h-4 w-4 text-orange-600" />
+          Conversations
+        </span>
+        <button
+          type="button"
+          onClick={startNewConversation}
+          className="inline-flex items-center gap-1 rounded-lg bg-orange-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-orange-700"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-2">
+        {conversations.length === 0 ? (
+          <p className="px-3 py-6 text-center text-xs text-stone-400">
+            No conversations yet. Start chatting!
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {conversations.map((conv) => (
+              <li key={conv.id}>
+                <button
+                  type="button"
+                  onClick={() => openConversation(conv.id)}
+                  className={`group flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition ${
+                    activeConvId === conv.id
+                      ? 'bg-orange-50 font-semibold text-orange-800'
+                      : 'text-stone-700 hover:bg-stone-100'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                    <span className="truncate">{conv.title}</span>
+                  </span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Delete conversation"
+                    onClick={(e) => deleteConversation(conv.id, e)}
+                    onKeyDown={(e) => e.key === 'Enter' && deleteConversation(conv.id, e)}
+                    className="rounded p-1 text-stone-400 opacity-0 transition group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Persistent conversational memory badge */}
+      <div className="border-t border-stone-200 bg-stone-50 p-3 text-[11px] text-stone-600">
+        <p className="font-semibold text-stone-800">Active Profile Guardrails</p>
+        <p className="mt-0.5">
+          {profile?.city} · {profile?.diet}
+          {profile?.allergens?.length > 0 ? ` · no ${profile.allergens.join(', ')}` : ''}
+          {profile?.default_budget_inr ? ` · ₹${profile.default_budget_inr} cap` : ''}
+        </p>
+        {preferences?.selected_restaurant_id && (
+          <p className="mt-1 text-orange-700">
+            Context: {preferences.selected_restaurant_name || preferences.selected_restaurant_id}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-[calc(100vh-4rem)] overflow-hidden bg-stone-50">
+      {/* Desktop sidebar */}
+      <aside className="hidden w-72 shrink-0 border-r border-stone-200 md:block">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile sidebar drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div className="fixed inset-0 bg-stone-900/40" onClick={() => setSidebarOpen(false)} />
+          <aside className="relative z-10 h-full w-72 max-w-[85vw] shadow-xl">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Close sidebar"
+              className="absolute top-3 right-3 z-20 rounded-lg p-1 text-stone-500"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main chat pane */}
+      <section className="flex min-w-0 flex-1 flex-col">
+        {/* Chat top bar */}
+        <div className="flex items-center justify-between border-b border-stone-200 bg-white px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open conversations"
+              className="rounded-lg border border-stone-200 p-1.5 text-stone-700 md:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-white">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h1 className="text-sm font-bold text-stone-900">Twiggy Genie Assistant</h1>
+              <p className="text-[11px] text-stone-500">
+                Streaming Gemini + MCP tools · Explicit multi-turn consent
+              </p>
+            </div>
+          </div>
+          {liveOrder && (
+            <Link
+              to={`/orders/${liveOrder.id}/track`}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${getOrderStatusBadgeClass(
+                liveOrder.status
+              )}`}
+            >
+              <Radio className="h-3 w-3 animate-pulse" />
+              {liveOrder.status}
+            </Link>
+          )}
+        </div>
+
+        {/* Message feed */}
+        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          <div className="mx-auto max-w-3xl space-y-4">
+            <ErrorAlert message={error} />
+
+            {messages.length === 0 ? (
+              <div className="py-8 text-center">
+                <span className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/25">
+                  <Sparkles className="h-7 w-7" />
+                </span>
+                <h2 className="mt-4 text-2xl font-extrabold text-stone-900">
+                  What are you craving today?
+                </h2>
+                <p className="mt-1 text-sm text-stone-500">
+                  Click a suggestion to place it in the box — nothing is sent automatically.
+                </p>
+                <div className="mt-6 grid gap-2 text-left sm:grid-cols-2">
+                  {SUGGESTED_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => setInput(prompt)}
+                      className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-medium text-stone-700 shadow-xs transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-800"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`max-w-[90%] sm:max-w-[82%] ${
+                      msg.role === 'user'
+                        ? 'rounded-2xl rounded-br-sm bg-orange-600 px-4 py-2.5 text-sm text-white shadow-xs'
+                        : 'w-full'
+                    }`}
+                  >
+                    {msg.role === 'assistant' && <ToolTraceList trace={msg.tool_trace} />}
+
+                    {msg.role === 'assistant' ? (
+                      <div className="rounded-2xl rounded-bl-sm border border-stone-200 bg-white px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap text-stone-800 shadow-xs">
+                        {msg.content ? renderSafeInline(msg.content) : msg.isStreaming ? 'Thinking…' : ''}
+                        {msg.isStreaming && (
+                          <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-orange-500 align-middle" />
+                        )}
+                      </div>
+                    ) : (
+                      msg.content
+                    )}
+
+                    {/* Inline Restaurant Cards */}
+                    {msg.cards?.restaurants?.length > 0 && (
+                      <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                        {msg.cards.restaurants.slice(0, 4).map((r) => (
+                          <Link
+                            key={r.restaurant_id || r.id}
+                            to={`/restaurants/${r.restaurant_id || r.id}`}
+                            className="rounded-xl border border-stone-200 bg-white p-3 text-xs shadow-xs transition hover:border-orange-300"
+                          >
+                            <div className="flex justify-between font-bold text-stone-900">
+                              <span className="truncate">{r.name}</span>
+                              <span className="text-orange-600">{r.rating} ★</span>
+                            </div>
+                            <p className="mt-0.5 text-stone-500">
+                              {r.cuisine} · {r.city}
+                              {r.estimated_eta_minutes != null
+                                ? ` · ~${r.estimated_eta_minutes}m`
+                                : ''}
+                            </p>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Inline Dish Cards */}
+                    {msg.cards?.dishes?.length > 0 && (
+                      <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                        {msg.cards.dishes.slice(0, 4).map((d) => (
+                          <div
+                            key={d.dish_id || d.id}
+                            className="rounded-xl border border-stone-200 bg-white p-3 text-xs shadow-xs"
+                          >
+                            <div className="flex justify-between gap-2 font-bold text-stone-900">
+                              <span className="truncate">{d.name}</span>
+                              <span>{formatINR(d.price_inr ?? d.price)}</span>
+                            </div>
+                            <p className="mt-0.5 text-stone-500">
+                              <span className="font-mono">{d.dish_id || d.id}</span> · Spice{' '}
+                              {d.spice_level}/5{d.jain_friendly ? ' · Jain' : ''}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Inline Order Card */}
+                    {msg.cards?.order?.id && (
+                      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs">
+                        <div>
+                          <p className="font-bold text-emerald-900">
+                            Order {msg.cards.order.status} · {formatINR(msg.cards.order.total_inr)}
+                          </p>
+                          <p className="font-mono text-[10px] text-emerald-700">
+                            {msg.cards.order.id}
+                          </p>
+                        </div>
+                        <Link
+                          to={`/orders/${msg.cards.order.id}/track`}
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                        >
+                          Track Live
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+
+            {/* Explicit Pending Human Confirmation Card */}
+            {pendingConsent && (
+              <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 shadow-sm">
+                <p className="text-xs font-bold tracking-wide text-amber-900 uppercase">
+                  {pendingConsent.stage === 'AWAITING_HIGH_VALUE_APPROVAL'
+                    ? 'Step 2 of 2: High-Value Approval (> ₹2,000)'
+                    : pendingConsent.action_type === 'cart_replace_confirm'
+                      ? 'Confirm Cart Replacement'
+                      : pendingConsent.action_type === 'cancel_order_confirm'
+                        ? 'Confirm Order Cancellation'
+                        : 'Confirm Your Order'}
+                </p>
+                <p className="mt-1 text-sm text-amber-950">{pendingConsent.prompt_to_user}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={streaming}
+                    onClick={() =>
+                      handleConsentAction(
+                        pendingConsent.stage === 'AWAITING_HIGH_VALUE_APPROVAL'
+                          ? 'approve'
+                          : pendingConsent.action_type === 'cart_replace_confirm'
+                            ? 'yes, replace the cart'
+                            : pendingConsent.action_type === 'cancel_order_confirm'
+                              ? 'yes, cancel my order'
+                              : 'yes, confirm order'
+                      )
+                    }
+                    className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                  >
+                    {pendingConsent.stage === 'AWAITING_HIGH_VALUE_APPROVAL'
+                      ? `Approve (${formatINR(pendingConsent.quoted_total_inr)})`
+                      : pendingConsent.action_type === 'cart_replace_confirm'
+                        ? 'Yes, replace cart'
+                        : pendingConsent.action_type === 'cancel_order_confirm'
+                          ? 'Yes, cancel order'
+                          : 'Yes, confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={streaming}
+                    onClick={() => handleConsentAction('no')}
+                    className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div ref={endRef} />
+          </div>
+        </div>
+
+        {/* Input bar */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendMessage();
+          }}
+          className="border-t border-stone-200 bg-white px-4 py-3 sm:px-6"
+        >
+          <div className="mx-auto flex max-w-3xl items-center gap-2">
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={streaming}
+              placeholder="Ask Twiggy Genie (e.g., Find spicy Jain food under ₹400)…"
+              aria-label="Message Twiggy Genie"
+              className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={streaming || !input.trim()}
+              aria-label="Send message"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
