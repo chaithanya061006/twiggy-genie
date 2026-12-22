@@ -253,7 +253,8 @@ def search_restaurants(
     if min_rating is not None:
         stmt = stmt.where(Restaurant.rating >= min_rating)
     if search and search.strip():
-        pattern = f"%{escape_like(search.strip())}%"
+        needle = search.strip()
+        pattern = f"%{escape_like(needle)}%"
         dish_name_match = (
             select(Dish.id)
             .where(
@@ -274,6 +275,7 @@ def search_restaurants(
     )
     profile = user.profile if user else None
     results: list[RestaurantResponse] = []
+    search_low = search.strip().lower() if search and search.strip() else None
     require_dish_match = any(
         [
             effective_diet is not None,
@@ -289,6 +291,18 @@ def search_restaurants(
         u_lat, u_lng, dist_src = resolve_discovery_coords(
             profile, normalized_city, fallback_city=r.city
         )
+        # If `search` matched ONLY via a dish name (not restaurant name/cuisine/id),
+        # require that the matching dish itself satisfies diet, allergen, price, spice & ETA filters.
+        restaurant_meta_match = bool(
+            search_low
+            and (
+                search_low in r.name.lower()
+                or search_low in r.cuisine.lower()
+                or search_low in r.id.lower()
+            )
+        )
+        dish_query_filter = search_low if (search_low and not restaurant_meta_match) else None
+
         matching_preps: list[int] = []
         for d in r.dishes:
             eta_res = estimate_eta(
@@ -301,12 +315,13 @@ def search_restaurants(
                 max_price=max_price,
                 min_spice=min_spice,
                 max_spice=max_spice,
+                query=dish_query_filter,
                 eta_minutes=eta_res.eta_minutes,
                 max_eta_minutes=max_eta_minutes,
             ):
                 matching_preps.append(d.prep_minutes)
 
-        if require_dish_match and not matching_preps:
+        if (require_dish_match or dish_query_filter) and not matching_preps:
             continue
 
         rep_prep = (

@@ -502,6 +502,7 @@ class TwiggyGenieOrchestrator:
         pending_action = conv.pending_action_json
         final_reply = ""
         error_code: str | None = None
+        seen_read_calls: set[tuple[str, str]] = set()
 
         try:
             gemini_client = self._get_gemini_client()
@@ -620,6 +621,25 @@ class TwiggyGenieOrchestrator:
                                 )
                             )
                             continue
+
+                        # Deduplicate identical read-only queries within the same turn to avoid wasteful loops
+                        read_key = None
+                        if t_name in {"search_restaurants", "get_menu", "view_cart"}:
+                            read_key = (t_name, json.dumps(decision.sanitized_args or {}, sort_keys=True))
+                            if read_key in seen_read_calls:
+                                func_response_parts.append(
+                                    types.Part.from_function_response(
+                                        name=t_name,
+                                        response={
+                                            "note": (
+                                                "Duplicate read-only call skipped — results were already returned "
+                                                "earlier in this turn. Summarize clearly for the user now instead of repeating."
+                                            )
+                                        },
+                                    )
+                                )
+                                continue
+                            seen_read_calls.add(read_key)
 
                         emitted_events.append(("tool_call", {"tool_name": t_name, "label": label}))
                         is_err, res = await mcp.call_tool(t_name, decision.sanitized_args or {})
@@ -754,11 +774,55 @@ class TwiggyGenieOrchestrator:
                         break
                     contents.append(types.Content(role="user", parts=func_response_parts))
                 else:
-                    final_reply = (
-                        "I reached the maximum number of steps for this request. "
-                        "Could you narrow down the restaurant or dish you'd like?"
-                    )
+                    # Graceful final tool-less synthesis turn so users get an honest, policy-aware answer
+                    # instead of discarding gathered facts (preserves MAX_TOOL_TURNS_REACHED error code).
                     error_code = "MAX_TOOL_TURNS_REACHED"
+                    try:
+                        synth_contents = list(contents) + [
+                            types.Content(
+                                role="user",
+                                parts=[
+                                    types.Part.from_text(
+                                        text=(
+                                            "You reached the tool-step limit. Without calling any more tools, "
+                                            "give a concise, honest answer using only the verified results above. "
+                                            "If nothing matched, say so clearly and explicitly state any relevant "
+                                            f"budget (default: {profile.default_budget_inr or 'none'}), diet ({profile.diet}), "
+                                            f"allergen ({', '.join(profile.allergens or []) or 'none'}), or high-value "
+                                            f"(orders above INR {self.config.high_value_threshold_inr} require two separate explicit approvals) policy."
+                                        )
+                                    )
+                                ],
+                            )
+                        ]
+                        synth_cfg = types.GenerateContentConfig(
+                            system_instruction=system_instruction,
+                            temperature=0.2,
+                            max_output_tokens=min(self.config.max_output_tokens, 512),
+                        )
+                        synth_resp = await asyncio.wait_for(
+                            asyncio.to_thread(
+                                gemini_client.models.generate_content,
+                                model=self.config.gemini_model,
+                                contents=synth_contents,
+                                config=synth_cfg,
+                            ),
+                            timeout=self.config.timeout_seconds,
+                        )
+                        u_delta = _extract_usage_dict(synth_resp)
+                        usage_total["prompt_tokens"] += u_delta["prompt_tokens"]
+                        usage_total["candidate_tokens"] += u_delta["candidate_tokens"]
+                        usage_total["total_tokens"] += u_delta["total_tokens"]
+                        usage_total["llm_calls"] += 1
+                        final_reply = (getattr(synth_resp, "text", None) or "").strip()
+                    except Exception:
+                        final_reply = ""
+                    if not final_reply:
+                        final_reply = (
+                            "I could not find an exact match within the search limit. "
+                            "Please check your budget, dietary/allergen filters, or narrow down the dish — "
+                            f"note that orders above INR {self.config.high_value_threshold_inr} require two separate explicit approvals."
+                        )
         except Exception as exc:
             error_code, final_reply = _classify_gemini_error(exc)
 

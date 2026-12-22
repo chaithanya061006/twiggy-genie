@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '../utils/constants';
-import { ApiError, extractErrorMessage } from './client';
+import { ApiError, beginSlowRequestTracker, extractErrorMessage } from './client';
 
 /**
  * Parse a Server-Sent Events buffer safely handling partial network chunks,
@@ -67,6 +67,8 @@ export async function streamSseRequest(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  // Track wake-up delay for interactive POST chat streams (not long-lived GET order SSE)
+  const endTracker = method === 'POST' ? beginSlowRequestTracker() : () => {};
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -76,11 +78,14 @@ export async function streamSseRequest(
       signal,
     });
   } catch (err) {
+    endTracker();
     if (err?.name === 'AbortError') return;
     throw new ApiError('Stream connection failed. Please check your connection.', {
       status: 0,
       code: 'STREAM_NETWORK_ERROR',
     });
+  } finally {
+    endTracker();
   }
 
   if (!response.ok) {

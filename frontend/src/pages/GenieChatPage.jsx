@@ -654,14 +654,28 @@ export function GenieChatPage() {
               aria-label="Message Twiggy Genie"
               className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={streaming || !input.trim()}
-              aria-label="Send message"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400"
-            >
-              <Send className="h-4 w-4" />
-            </button>
+            {streaming ? (
+              <button
+                type="button"
+                onClick={() => {
+                  streamAbortRef.current?.abort();
+                  setStreaming(false);
+                }}
+                aria-label="Stop generating"
+                className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-700 shadow-sm transition hover:bg-stone-50"
+              >
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                aria-label="Send message"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </form>
       </section>

@@ -215,8 +215,9 @@ def compact_tool_result_for_llm(tool_name: str, payload: dict[str, Any]) -> dict
     """Keep MCP outputs compact for Gemini to cut token usage while preserving IDs & safety info."""
     if tool_name == "search_restaurants":
         restaurants = payload.get("restaurants") or []
-        return {
-            "total": payload.get("total", len(restaurants)),
+        total = payload.get("total", len(restaurants))
+        out: dict[str, Any] = {
+            "total": total,
             "applied_diet": payload.get("applied_diet"),
             "applied_allergens": payload.get("applied_allergens", []),
             "restaurants": [
@@ -236,9 +237,15 @@ def compact_tool_result_for_llm(tool_name: str, payload: dict[str, Any]) -> dict
                         else "untrusted_data"
                     ),
                 }
-                for r in restaurants[:10]
+                for r in restaurants[:8]
             ],
         }
+        if total == 0:
+            out["guidance"] = (
+                "0 open restaurants matched all filters. Do NOT repeat the same search. "
+                "Either broaden one non-safety preference once or honestly tell the user no matching option is available."
+            )
+        return out
 
     if tool_name == "get_menu":
         r = payload.get("restaurant") or {}

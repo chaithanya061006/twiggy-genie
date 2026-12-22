@@ -16,6 +16,56 @@ export function setUnauthorizedHandler(fn) {
   unauthorizedHandler = fn;
 }
 
+// --- Cold-start wake-up tracker (no artificial keep-alive traffic!) ---
+const WAKEUP_DELAY_MS = 5000;
+let activeInflight = 0;
+let wakeupTimer = null;
+let isWakingUp = false;
+const wakeupListeners = new Set();
+
+function notifyWakeup() {
+  for (const listener of wakeupListeners) {
+    listener(isWakingUp);
+  }
+}
+
+export function subscribeWakeup(listener) {
+  wakeupListeners.add(listener);
+  listener(isWakingUp);
+  return () => {
+    wakeupListeners.delete(listener);
+  };
+}
+
+export function beginSlowRequestTracker() {
+  activeInflight += 1;
+  if (!isWakingUp && !wakeupTimer) {
+    wakeupTimer = window.setTimeout(() => {
+      wakeupTimer = null;
+      if (activeInflight > 0) {
+        isWakingUp = true;
+        notifyWakeup();
+      }
+    }, WAKEUP_DELAY_MS);
+  }
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    activeInflight = Math.max(0, activeInflight - 1);
+    if (activeInflight === 0) {
+      if (wakeupTimer) {
+        window.clearTimeout(wakeupTimer);
+        wakeupTimer = null;
+      }
+      if (isWakingUp) {
+        isWakingUp = false;
+        notifyWakeup();
+      }
+    }
+  };
+}
+
 export function extractErrorMessage(payload, fallback = 'Something went wrong. Please try again.') {
   if (!payload) return { message: fallback, code: null, details: null };
   if (typeof payload === 'string') return { message: payload, code: null, details: null };
@@ -49,6 +99,7 @@ export async function apiRequest(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const endTracker = beginSlowRequestTracker();
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -58,11 +109,14 @@ export async function apiRequest(
       signal,
     });
   } catch (err) {
+    endTracker();
     if (err?.name === 'AbortError') throw err;
     throw new ApiError(
-      'Unable to reach the Twiggy Genie server. Make sure FastAPI is running on port 8000.',
+      'Unable to reach the Twiggy Genie server. Please try again in a moment.',
       { status: 0, code: 'NETWORK_ERROR' }
     );
+  } finally {
+    endTracker();
   }
 
   if (response.status === 204) {

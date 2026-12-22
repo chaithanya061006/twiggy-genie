@@ -1,17 +1,36 @@
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sparkles, ShieldCheck } from 'lucide-react';
+import { Sparkles, ShieldCheck, Loader2 } from 'lucide-react';
 import { Navbar } from './Navbar';
 import { CartDrawer } from './CartDrawer';
 import { ReplaceCartModal } from './ReplaceCartModal';
 import { BrandLogo } from './BrandLogo';
+import { subscribeWakeup } from '../api/client';
 
 export function Layout({ children }) {
   const { pathname } = useLocation();
   const isChatPage = pathname.startsWith('/genie');
+  const [wakingUp, setWakingUp] = useState(false);
+
+  useEffect(() => subscribeWakeup(setWakingUp), []);
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 text-stone-900">
       <Navbar />
+
+      {wakingUp && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs font-medium text-amber-900"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" />
+            Twiggy Genie is waking up. Your first request may take a little longer.
+          </span>
+        </div>
+      )}
+
       <main className="flex-1">{children}</main>
 
       {!isChatPage && (
