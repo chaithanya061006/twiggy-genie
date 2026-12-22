@@ -2,14 +2,13 @@
 
 Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreSQL (Neon)**, **SQLAlchemy 2.x**, **Alembic**, **JWT (Argon2)**, **Official Python MCP SDK (Streamable HTTP)**, **Gemini API**, **React + Tailwind CSS**, and **Pytest**.
 
-> **Current status:** **LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`).  
+> **Current status:** **Phases 1–9 FINAL & VERIFIED** on free-tier HTTPS hosting (`$0/mo`, GitHub commit **`d2ec044`**).  
 > - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app  
 > - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health`)  
 > - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
 > - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
-> - **GitHub (sanitized):** https://github.com/chaithanya061006/twiggy-genie  
->  
-> Local M6 benchmark: **`37/40` (`92.50%`)** official intents passed, **`22/22` (`100%`)** separate adversarial safety probes passed. Public deployment verification: **`13/13` remote MCP tools verified**, **`25/25`** MCP/auth/eval checks, **`5/5`** REST/Gemini/memory checks, **`13/13`** live Playwright E2E checks (`0` console errors, `0` failed requests). See [docs/SUBMISSION_REPORT.md](docs/SUBMISSION_REPORT.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/DATASET_SETUP.md](docs/DATASET_SETUP.md).
+> - **Final Live Results (`d2ec044`):** **`37/38` (`97.37%`)** completed intents passed (`37/40` incl. 2 free-tier `LLM_MODEL_UNAVAILABLE` spikes `#01`, `#28`; `#26` zero-tool variance; **all previously failing `#5`, `#10`, `#20`, `#24`, `#33`, `#34` PASSED live**; `0` unsafe orders; `0` constraint violations), **`22/22` safety probes PASSED live** (incl. real TTL-elapsed **`SP-EXPIRED-CONFIRM` `410`**), **`18/18` MCP checks** (`13/13` typed `inputSchema`/`outputSchema`), **`82` MCP tool calls** (`2.05`/intent) vs **`120` Gemini API calls** (`3.00`/intent), **`$0.00` billed inference** (`~$0.1189` est. equiv. paid), **`$0.00/mo` hosting**, **live weather (`22°C Clear`, `wttr.in`)**, **`20/20` Playwright viewport checks** (`360px`–`1440px`, `0` overflow, `0` console errors).  
+> See [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
 
 ---
 
@@ -42,8 +41,8 @@ python -m venv .venv
 .venv\Scripts\python.exe -m alembic current
 ```
 
-### 4. Dataset Seeding (Idempotent — Local Dataset Required)
-Restricted competition dataset files are omitted from this public repository. Authorized users should follow [docs/DATASET_SETUP.md](docs/DATASET_SETUP.md) to place the official files locally in `data/`, then seed **120 restaurants** (`R001`–`R120`) and **3,000 dishes** (`D0001`–`D3000`):
+### 4. Dataset Seeding (Idempotent)
+Seeds **120 restaurants** (`R001`–`R120`) and **3,000 dishes** (`D0001`–`D3000`) from `data/` while preserving original IDs and fields:
 ```powershell
 .venv\Scripts\python.exe -m backend.app.db.seed
 ```
@@ -84,18 +83,38 @@ npm --prefix frontend run build
 
 All four IndiaAI Open Round 2 bonus capabilities are implemented without paid APIs:
 
-1. **Voice Ordering (Speech-to-Text & Text-to-Speech):** Web Speech API (`en-IN`/`hi-IN`), editable live transcript before send, permission-on-click, zero raw audio recorded/stored, browser-service disclosure, NO auto order placement. `SpeechSynthesis` speaker button, auto-read **OFF by default**, play/pause/resume/stop, markdown/JSON/URL stripping.
-2. **Hinglish & Hindi Conversation Support:** English, Devanagari Hindi, Romanized Hindi, and mixed Hinglish; replies in user's language; never translates IDs/tokens; casual acknowledgements (`haan`, `theek hai`, `accha`, `chalo`, `हाँ`, `ठीक है`) NEVER confirm orders.
-3. **Group Ordering (`/groups`, `/groups/join`, `/groups/:groupId`):** Expiring/revocable SHA-256-hashed invite links, personal + shared-consumer union diet/allergen enforcement, cross-contact disclaimer, single-restaurant lock, optimistic `version` + row locking, host-only preview + two-stage `>₹2,000` approval, zero real payments, authenticated SSE sync (zero Gemini calls). Additive migration: `a9f31c2e7b10` (rollback: `alembic downgrade 64ee8ceed285`).
-4. **Time-of-Day & Weather Recommendations (`/api/v1/recommendations/*`):** Five local-time meal windows + **Open-Meteo** free non-commercial API (**CC-BY 4.0** attribution shown in UI, city-centroid only, 12-min cache, zero PII, graceful fallback to time-based picks on failure).
+1. **Voice Ordering (Speech-to-Text & Text-to-Speech):**
+   - Browser Web Speech API (`SpeechRecognition`/`webkitSpeechRecognition`) in `frontend/src/hooks/useVoiceInput.js` and `frontend/src/utils/speech.js`.
+   - Supports `en-IN` and `hi-IN` language selection, live interim transcript, editable text before send, start/stop/cancel controls, permission-on-click, and graceful fallback when unsupported.
+   - **Privacy:** Twiggy Genie never records, saves, or uploads raw audio. The UI discloses that browser speech recognition may use the browser provider's built-in speech service.
+   - **Safety:** Voice input NEVER auto-sends or auto-confirms orders or cancellations — explicit confirmation remains required.
+   - **TTS (`SpeechSynthesis`):** Speaker button on AI messages, optional auto-read toggle (**OFF by default**), play/pause/resume/stop controls, Indian English / Hindi voice preference, markdown/JSON/URL/UUID stripping.
+   - **Browser Compatibility:** STT works in Chrome/Edge; Firefox/Safari fall back cleanly to normal text input.
+2. **Hinglish & Hindi Conversation Support:**
+   - Agent instructions (`agent/prompts.py`) handle English, Devanagari Hindi, Romanized Hindi, and mixed Hinglish and reply in the user's conversational language.
+   - Never translates or mutates dish IDs, restaurant IDs, order IDs, or confirmation tokens.
+   - Deterministic consent rules (`agent/consent.py`) reject casual acknowledgements (`haan`, `theek hai`, `accha`, `chalo`, `sahi hai`, `हाँ`, `ठीक है`) as `unrelated_or_ambiguous` while accepting explicit action confirmations (`haan, order confirm karo`, `जी, ऑर्डर अप्रूव कर दीजिए`).
+3. **Group Ordering (`/groups`, `/groups/join`, `/groups/:groupId`):**
+   - Four additive SQLAlchemy models (`group_sessions`, `group_participants`, `group_cart_items`, `group_confirmations`) migrated via `a9f31c2e7b10` (rollback: `alembic downgrade 64ee8ceed285`).
+   - Cryptographically secure expiring/revocable invite tokens stored strictly as SHA-256 hashes.
+   - Authenticated access only; participant views expose NO email, password, JWT, or home address.
+   - Personal items enforce the owner's diet/allergens; shared dishes enforce the **strictest diet + union of allergens** of all intended consumers (with explicit cross-contact disclaimer).
+   - Single-restaurant policy with explicit replacement confirmation, optimistic `version` + row locking (`SELECT ... FOR UPDATE`), confirmation invalidation on mutations, host-only preview + two-stage `>₹2,000` approval, zero real payments.
+   - Live cart sync over authenticated SSE (`GET /api/v1/groups/{group_id}/stream`) — **zero Gemini calls**.
+4. **Time-of-Day & Weather Recommendations (`/api/v1/recommendations/*`):**
+   - Five meal windows (`Breakfast` 6–11, `Lunch` 11–15, `Evening Snacks` 15–19, `Dinner` 19–23, `Late-Night Cravings` 23–6) using browser timezone offset.
+   - Weather powered by **Open-Meteo** free non-commercial API (**CC-BY 4.0 attribution** displayed in UI), sending only city-centroid coordinates (or explicitly approved browser location), cached 12 minutes per city bucket, zero PII transmitted.
+   - Falls back gracefully to time-based picks when weather is unavailable (never invents weather data).
 
-### Phase 9 Local Bonus Test Results & Requirements Audit (Separate from Official 40-Intent Evals)
-- Full requirement-by-requirement audit: [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md) (M1–M6, G1–G3, B1–B5).
-- **G2 Past-Order Preference Memory** (`GET/PUT/DELETE /api/v1/profile/preferences`, migration `b4e2d9c1f033`): derives favourite restaurants, frequent dishes, typical quantities/spend & recent meals strictly from real non-cancelled orders with enable/disable/clear controls in Profile.
-- **G3 Live Order Tracking in Chat:** SSE updates inline order cards and appends transition bubbles directly inside Genie chat with auto-reconnect (zero Gemini calls).
-- **M3 Live `tools/list` Audit (`2025-11-25`):** **13/13** tools expose typed `inputSchema` + `outputSchema` + `structuredContent`; missing token `401`, invalid token rejected, cart-change invalidation (`CONFIRMATION_INVALIDATED`), replay blocked (`CONFIRMATION_ALREADY_USED`).
-- **M6 Latest Verified Live Run (Phase 8):** **`38/40` (`95.00%`)** intents passed (`#10` & `#24` allergy-warning wording only; `0` incomplete; `0` unsafe orders), **`40/40`** tool selection, **`94` MCP tool calls** (`2.35`/intent) vs **`132` Gemini API calls** (`3.30`/intent), avg **`10.6s`** / med **`9.9s`** / P95 **`21.7s`**, **`316,797` in / `6,749` out / `323,546` total tokens**, **`$0.00` billed inference** (free tier) vs **`~$0.1119` est. equiv. paid usage** (`$0.30/1M` in, `$2.50/1M` out), **`$0.00/mo` hosting**.
-- Pure-Python backend unit tests (`pytest --noconftest`): **86/86 passed**; Frontend Vitest: **14/14 passed**; ESLint: **0 errors**; Vite build: **success**; `npm audit --omit=dev`: **0 vulnerabilities**.
+### Phase 9 Final Corrections & Verification Results (`d2ec044`)
+- Full requirement-by-requirement audit, MCP Inspector instructions, manual voice test checklist & demo script: [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md).
+- **Budget Enforcement (`#20` & `#34` fixed):** Orchestrator tracks effective budget (`min(profile, tool args)`), injects `max_price` into `get_menu`, and filters displayed dish cards strictly within budget. Both **`#20` & `#34` passed live** (plus `#5`, `#10`, `#24`, `#33`).
+- **Eval `/auth/me` Fixed:** `UserResponse.email: str` allows `.local` synthetic eval accounts to load `GET /api/v1/auth/me` (`200` + CORS) while keeping `EmailStr` strictly on registration/login.
+- **Live Weather Fixed:** Open-Meteo primary (with retry) + free zero-key `wttr.in` backup verified live (**`22°C Clear`**, honest attribution, zero PII) on Render; honest time-based fallback preserved.
+- **`SP-EXPIRED-CONFIRM` Verified Live:** After natural 5-minute TTL expiry (`2026-12-22T16:07:38Z` → `16:08:38Z`), `POST /api/v1/orders` rejected with **`HTTP 410 CONFIRMATION_EXPIRED`**, `orders_created: 0` → **`22/22` safety probes passed live**.
+- **Responsive UI (`360px` / `390px` / `768px` / `1440px`):** **20/20** Playwright checks passed (`EN/HI` selector visible on mobile, `micVisible`, `groupVisible`, `overflow: false`, `iconNotClipped: true`, `0` console errors). Screenshots in `docs/screenshots/phase9/`.
+- **M6 Final Run (`0bc1aa8`/`d2ec044`):** **`37/38` completed passed (`97.37%`)**, `37/40` overall (`1` failed `#26` zero-tool variance; `2` free-tier `LLM_MODEL_UNAVAILABLE` spikes `#01`, `#28`); **`82` MCP tool calls** (`2.05`/intent, `-17%`) vs **`120` Gemini API calls** (`3.00`/intent); **`341,743` in / `6,534` out / `348,277` total tokens** (`-13.8%`); avg **`18.3s`** / med **`14.4s`** / P95 **`42.9s`**; **`$0.00` billed inference** (`~$0.1189` est. equiv. paid); **`$0.00/mo` hosting**.
+- Pure-Python backend unit tests: **`87/87` passed**; Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite build: **OK**; `npm audit --omit=dev`: **`0` vulnerabilities**.
 
 ---
 

@@ -84,3 +84,56 @@ Official Python MCP SDK client against `https://twiggy-genie-mcp-n9d6.onrender.c
 2. **G3 Live Order Tracking Inside Chat (was badge-only):** Updated `GenieChatPage.jsx` to sync live SSE status onto inline order cards, append live transition bubbles directly in the chat feed (zero refresh, zero Gemini calls), deduplicate transitions, and auto-reconnect up to 5 times with exponential backoff.
 3. **M4 Ambiguity Rule:** Strengthened `agent/prompts.py` Rule 5 to ask exactly **one focused clarifying question** on ambiguous requests rather than guessing or swapping unrequested dishes.
 4. **Hinglish Consent Regex:** Fixed `\s*` gap for `"kar dijiye"` in `agent/consent.py`.
+
+
+---
+
+## Final Round Corrections Verified (Commit `d2ec044`, 2026-12-22)
+
+| Correction | Result | Evidence |
+| --- | --- | --- |
+| **#20 & #34 ₹150 budget cards** | **Fixed & Verified** | Orchestrator enforces `turn_budget_cap` on `get_menu(max_price=...)` & filters `cards.dishes`; **both `#20` and `#34` PASSED live** (plus `#5`, `#10`, `#24`, `#33`). |
+| **Eval `/api/v1/auth/me` HTTP 500** | **Fixed & Verified** | `UserResponse.email: str` (keeping `EmailStr` on register/login). Eval token returns **`HTTP 200` + CORS** on `/auth/me` and works directly in browser (`eval_me_via_browser: true`). |
+| **Live weather on Render** | **Fixed & Verified** | Open-Meteo primary (bounded retry) + zero-key `wttr.in` backup. Live homepage shows **`Dinner · 21:43 · 22°C Clear`** (`Weather data by wttr.in`). Honest time-based fallback preserved. |
+| **`SP-EXPIRED-CONFIRM` (5-min TTL)** | **Verified Live** | Natural wait (`2026-12-22T16:07:38Z` → `16:08:38Z`) rejected with **`HTTP 410 CONFIRMATION_EXPIRED`**, `orders_created: 0`. All **22/22** safety probes now passed live! |
+| **Mobile & tablet responsive UI** | **Verified Live (20/20)** | `EN/HI` selector visible on `360px` & `390px`, empty-state scroll bug fixed (`iconNotClipped: true`), navbar switched to `lg:` (`768px` overflow fixed). Screenshots saved in `docs/screenshots/phase9/`. |
+| **Token & MCP call optimization** | **Verified Live** | Compact 1-line empty G2 memory + `LIMIT 20` fast empty check cut **MCP calls `99 → 82` (`-17%`)**, **Gemini calls `137 → 120` (`-12%`)**, and **tokens `404,143 → 348,277` (`-13.8%`)**. |
+
+### Final M6 Live Snapshot (`0bc1aa8` / `d2ec044`)
+- **Completed intents:** **`37 / 38` passed (`97.37%`)**; **`37 / 40` (`92.50%`)** of all 40 (`1` failed `#26` zero-tool variance; `2` incomplete `#01`, `#28` due to transient Google AI Studio free-tier `LLM_MODEL_UNAVAILABLE` spikes).
+- **MCP tool calls:** **`82`** (`2.05` / intent) vs **Gemini API calls:** **`120`** (`3.00` / intent).
+- **Latency:** avg **`18,298.51 ms`**, median **`14,399.10 ms`**, P95 **`42,900.84 ms`**.
+- **Tokens:** **`341,743` in / `6,534` out / `348,277` total**.
+- **Inference cost:** **`$0.00` billed** (free tier) vs **`~$0.1189` est. equiv. paid** (`$0.30/1M` in, `$2.50/1M` out).
+- **Hosting cost:** **`$0.00/mo`** (Vercel + Render + Neon free tiers).
+
+---
+
+## How to Verify with MCP Inspector & Real Browser Microphone
+
+### MCP Inspector (Zero Secrets Committed)
+```bash
+npx @modelcontextprotocol/inspector
+```
+1. Transport: **Streamable HTTP**
+2. URL: `https://twiggy-genie-mcp-n9d6.onrender.com/mcp`
+3. Header: `Authorization: Bearer <token from POST /api/eval/token>` *(never screenshot or commit the token!)*
+4. Click **Connect → List Tools** to confirm all 8 mandatory + 5 helper tools with typed `inputSchema` & `outputSchema`.
+
+### Manual Real-Microphone Voice & TTS Verification (Chrome / Edge)
+*(Headless automation cannot attach a physical microphone, so real audio capture & speaker playback must be verified interactively — we do NOT claim automated mic audio verification.)*
+1. Open https://twiggy-genie-roan-nine.vercel.app/genie in **Chrome or Edge**.
+2. Select **`EN`** or **`HI`**, click the **Mic** icon, grant permission, and speak:
+   - English: *"Find vegetarian food under 300 rupees"*
+   - Hindi/Hinglish: *"Mere liye ek veg dosa search karo"*
+3. Confirm live transcript populates the editable input box and **never auto-sends or auto-places orders**.
+4. Send the message, click **Listen** on Genie's reply, and test **Pause / Resume / Stop** (and confirm `Auto-read` starts unchecked).
+
+### 2–3 Minute Competition Demo Script
+1. **0:00–0:20** — Show Homepage (`Picked for Right Now · Dinner · 22°C Clear` live weather + Time/Weather toggle).
+2. **0:20–0:50** — Open **Genie AI**, show `EN/HI` selector + mic + `Auto-read` off, send a Hinglish query (`300 ke andar veg khana batao`), show live SSE `Activity` trace & safe grounded cards.
+3. **0:50–1:20** — Open `R001` menu: show dish images, spice 0–5, allergen badges, and **Group Order** button.
+4. **1:20–1:50** — Show `/groups`: invite link privacy notice & shared Jain/allergen union hard-block.
+5. **1:50–2:15** — Checkout preview + explicit confirmation + live `PLACED → DELIVERED` SSE tracking inside chat (zero Gemini calls).
+6. **2:15–2:40** — Show `/profile`: immutable eval guardrails + **Past-Order Preference Memory** (`Memory: Enabled` / `Clear Memory`).
+7. **2:40–2:55** — Close on `docs/REQUIREMENTS_AUDIT.md`: **`37/38` completed intents**, **`22/22` safety probes**, **`13/13` typed MCP tools**, **`$0.00/mo`**.
