@@ -367,3 +367,9 @@ def test_g2_migration_integrity() -> None:
     assert 'down_revision = "a9f31c2e7b10"' in src
     assert "preference_memory_enabled" in src
     assert "preference_memory_cleared_at" in src
+
+
+def test_group_service_locks_root_table_only_for_postgres_outer_joins() -> None:
+    src = Path("backend/app/services/group.py").read_text(encoding="utf-8")
+    assert "with_for_update(of=GroupSession)" in src
+    assert src.count("with_for_update(of=GroupSession)") >= 2

@@ -88,7 +88,8 @@ def _load_group(db: Session, group_id: uuid.UUID, *, for_update: bool = False) -
         .where(GroupSession.id == group_id)
     )
     if for_update:
-        stmt = stmt.with_for_update()
+        # PostgreSQL rejects FOR UPDATE on outer-joined nullable sides; lock GroupSession only.
+        stmt = stmt.with_for_update(of=GroupSession)
     group = db.scalars(stmt).unique().first()
     if group is None:
         raise GuardrailError("GROUP_NOT_FOUND", "Group order not found.", http_status=status.HTTP_404_NOT_FOUND)
@@ -319,7 +320,7 @@ def join_group_by_token(db: Session, invite_token: str, user: User) -> GroupResp
             joinedload(GroupSession.items).joinedload(GroupCartItem.dish),
         )
         .where(GroupSession.invite_token_hash == tok_hash)
-        .with_for_update()
+        .with_for_update(of=GroupSession)
     ).unique().first()
     if group is None:
         raise GuardrailError("INVALID_INVITE", "Invalid group invitation link.", http_status=status.HTTP_404_NOT_FOUND)
