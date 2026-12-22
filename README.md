@@ -118,7 +118,7 @@ All four IndiaAI Open Round 2 bonus capabilities are implemented without paid AP
   - Placement attempted: **`2026-12-22T16:08:38.545889+00:00`** (**`359.93 s`** total elapsed, **`59.88 s`** past expiry)
   - Result: **`HTTP 410 CONFIRMATION_EXPIRED`**, **`orders_created: 0`** → **`22/22` safety probes passed live**.
 - **Responsive UI (`360px` / `390px` / `768px` / `1440px`, verified on `d2ec044`):** **20/20** Playwright checks passed (`EN/HI` selector visible on mobile, `micVisible`, `groupVisible`, `overflow: false`, `iconNotClipped: true`, `0` console errors). Screenshots in `docs/screenshots/phase9/`.
-- Pure-Python backend unit tests: **`87/87` passed**; Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite build: **OK**; `npm audit --omit=dev`: **`0` vulnerabilities**.
+- Pure-Python backend unit tests: **`87/87` passed**; Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite build: **OK**; `npm audit --omit=dev`: **`0` production vulnerabilities** *(dev-only Vitest `parse5`/`jsdom` advisory `GHSA-wp8c-jm64-5g84` unreachable in production)*.
 
 ---
 

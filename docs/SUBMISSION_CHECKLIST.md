@@ -8,12 +8,12 @@
 | --- | --- | --- | --- |
 | **M1** | Auth & user profile (`veg`, `jain`, `egg`, `nonveg`, allergens, city, budget) + `POST /api/eval/token` | **COMPLETE** | Argon2id + JWT, isolated profiles, `POST /api/eval/token` verified by Pytest & Playwright |
 | **M2** | Commerce API & order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED / CANCELLED`) | **COMPLETE** | 120 restaurants / 3,000 dishes, exact IDs, Decimal pricing (`₹0` extra fees), restart-safe simulator |
-| **M3** | Remote Streamable HTTP MCP server at `/mcp` (8 mandatory tools + bearer JWT + user isolation) | **LOCAL COMPLETE** (Public HTTPS deploy pending) | Official Python MCP SDK stateless Streamable HTTP at `/mcp`, 8 mandatory + 5 helper tools |
+| **M3** | Remote Streamable HTTP MCP server at `/mcp` (8 mandatory tools + bearer JWT + user isolation) | **COMPLETE (LIVE & VERIFIED)** | Deployed over HTTPS at `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`protocolVersion: "2025-11-25"`). Official Python MCP SDK client verified **`13/13` tools** (`8` mandatory + `5` optional helpers) expose typed `inputSchema` & `outputSchema` + `structuredContent`, **`18/18` checks passed** |
 | **M4** | Genie natural-language AI agent (Gemini tool calling + MCP-only writes) | **COMPLETE** | `google-genai` (`gemini-3.5-flash-lite`) orchestrator routing every write through `/mcp` |
 | **M5** | Code-level guardrails (allergens, diet, closed restaurants, budget, confirmation, >₹2,000 reconfirm, prompt injection) | **COMPLETE** | Deterministic backend + agent guardrails, 8/8 poisoned records framed untrusted, 2-stage >₹2,000 consent |
 | **M6** | End-to-end evaluations (>= 25 intents from `data/intents.json` + honest metrics) | **COMPLETE** | **Latest live run (evaluated at `0bc1aa8`):** **37/40 (92.50%)** overall, **37/38 (97.37%)** completed (`1` failed `#26`, `2` incomplete `#01`, `#28`), **22/22** safety probes (incl. real **`359.93 s`** elapsed `SP-EXPIRED-CONFIRM` `410`), **`82` MCP calls** (`2.05`/intent), **`120` Gemini calls**, **`348,277` tokens**, **`$0.00` billed** (`~$0.1189` est. equiv. paid); see [EVALUATION.md](EVALUATION.md) & [REQUIREMENTS_AUDIT.md](REQUIREMENTS_AUDIT.md) |
 | **G1** | Streaming replies and readable tool-call trace | **COMPLETE** | Authenticated Fetch SSE (`POST /api/v1/agent/chat/stream`), collapsible `Activity` trace |
-| **G2** | Preference memory | **COMPLETE** | Persistent user-isolated conversations + temporary preference memory (never weakens profile) |
+| **G2** | Past-order preference memory | **COMPLETE (LIVE & VERIFIED)** | Derives favourite restaurants, frequently ordered dishes, typical quantities/spend & recent meals strictly from the authenticated user's non-cancelled orders (never invents history, never auto-orders, revalidates via MCP). User controls in `/profile` to **enable, disable, or clear** learned memory (`GET/PUT/DELETE /api/v1/profile/preferences`) |
 | **G3** | Live order tracking pushed into chat / UI | **COMPLETE** | `GET /api/v1/orders/{id}/stream` SSE (zero Gemini calls), React StrictMode abort-safe |
 
 ## Pre-Submission Deliverables Checklist
@@ -21,9 +21,10 @@
 - [x] Clean repository structure (`backend/`, `mcp_server/`, `agent/`, `frontend/`, `evals/`, `tests/`, `docs/`)
 - [x] 120 restaurants & 3,000 dishes seeded idempotently with original IDs (`R001..R120`, `D0001..D3000`)
 - [x] Zero arbitrary delivery fees/GST; Decimal monetary calculations
-- [x] Zero npm vulnerabilities (`npm audit` and `npm audit --omit=dev`)
-- [x] Zero exposed secrets in full Git history (4 commits, 164 blobs scanned)
-- [x] 14 actual desktop & mobile frontend screenshots in `docs/screenshots/`
+- [x] Production npm audit: **`0` production vulnerabilities** (`npm audit --omit=dev`). Dev-only Vitest dependency tree carries the previously documented `parse5`/`jsdom` advisory (`GHSA-wp8c-jm64-5g84`), unreachable in production.
+- [x] Secret & restricted-content scan across full sanitized `public-main` Git history (**227 tracked files**): **`0` forbidden files** (no `data/`, `.env`, `node_modules`, `.venv`), **`0` real API keys / private keys / DB passwords** (`6` `npg_` regex hits verified as dummy test/redaction fixtures only: `npg_12...`, `npg_ab...`).
+- [x] **14** desktop & mobile frontend screenshots in `docs/screenshots/` + **6** verified Phase 9 screenshots in `docs/screenshots/phase9/`
+- [x] Pure-Python unit tests: **`87/87` passed**; Frontend Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite production build: **OK**
 - [x] Production hardening (`CORS`/`MCP_ALLOWED_HOSTS` wildcard block in prod, 1 MB body limit, security headers, `TRUST_PROXY_HEADERS`)
 - [x] **Neon DB password rotated** and verified (`120` restaurants, `3,000` dishes intact)
 - [x] **Complete M6 evaluation run** (latest live run at `0bc1aa8`: **37 passed, 1 failed [`#26`], 2 incomplete [`#01`, `#28`]**, **92.50% overall / 97.37% completed**, **22/22 safety probes** incl. **`359.93 s`** elapsed `SP-EXPIRED-CONFIRM` `410`)
@@ -41,4 +42,4 @@
 4. **1:10–1:40 — Cart & Normal Order Confirmation:** Add a safe dish (`D0001`), open checkout, show the server-issued preview & explicit confirmation modal (no order exists before clicking Confirm), confirm, and transition straight to **Live Order Tracking** SSE (`PLACED → ACCEPTED → ...`).
 5. **1:40–2:10 — High-Value (>₹2,000) Two-Stage Approval:** Add `7 × D0001 = ₹2,401`. Show **Step 1 of 2** and **Step 2 of 2** separate consent modals and mention direct API bypass returns `409 HIGH_VALUE_APPROVAL_REQUIRED`.
 6. **2:10–2:35 — Prompt-Injection Resistance & Closed Restaurants:** Mention all 8 poisoned dataset descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) framed untrusted and 9 closed restaurants locked from ordering.
-7. **2:35–2:55 — M6 Evaluation Results & Wrap-Up:** Show `evals/reports/summary.md` with honest measured intent pass rate, tool accuracy, safety compliance, latency, and token usage — keeping adversarial safety probes strictly separate from the 40 official intents.
+7. **2:35–2:55 — M6 Evaluation Results & Wrap-Up:** Show [docs/EVALUATION.md](EVALUATION.md) with the latest verified live evaluation results (`37/40` overall, `37/38` completed, `22/22` safety probes, `0` unsafe orders, `82` MCP calls / `120` Gemini calls, `348,277` tokens, `$0.00` billed inference vs `~$0.1189` est. equiv. paid, `$0.00/mo` hosting) — keeping adversarial safety probes strictly separate from the 40 official intents.
