@@ -29,16 +29,16 @@ def build_system_instruction(
     prefs_block = "\n".join(pref_lines) if pref_lines else "- (none yet)"
 
     if past_order_memory is None or not past_order_memory.get("enabled", True):
-        order_mem_block = "- Preference memory is DISABLED by the user. Do not claim past-order preferences."
+        order_mem_block = "- Disabled by user."
     elif not past_order_memory.get("has_history"):
-        order_mem_block = "- No past orders on record for this user. NEVER invent order history."
+        order_mem_block = "- None yet (never invent order history)."
     else:
+        favs = ", ".join(f"{r['name']}({r['restaurant_id']}×{r['order_count']})" for r in (past_order_memory.get("favourite_restaurants") or [])[:3])
+        dishes = ", ".join(f"{d['name']}({d['dish_id']}×{d['typical_quantity']})" for d in (past_order_memory.get("frequently_ordered_dishes") or [])[:4])
+        sr = past_order_memory.get("typical_spending_range_inr") or {}
         order_mem_block = (
-            f"- past_order_count: {past_order_memory.get('order_count')}\n"
-            f"- favourite_restaurants: {past_order_memory.get('favourite_restaurants')}\n"
-            f"- frequently_ordered_dishes: {past_order_memory.get('frequently_ordered_dishes')}\n"
-            f"- typical_spending_range_inr: {past_order_memory.get('typical_spending_range_inr')}\n"
-            f"- recently_ordered_meals: {past_order_memory.get('recently_ordered_meals')}"
+            f"- {past_order_memory.get('order_count')} past orders | Fav: {favs or 'n/a'} | "
+            f"Usual: {dishes or 'n/a'} | Spend: ₹{sr.get('min_inr', '?')}-₹{sr.get('max_inr', '?')}"
         )
 
     return (
@@ -96,12 +96,12 @@ def build_system_instruction(
         "7. Budget, price & bulk efficiency: `search_restaurants(query=...)` matches restaurant "
         "names, cuisines, IDs, and eligible dish names. When the user states a price ceiling (e.g., "
         "'under 150' / '150 ke andar'), ALWAYS pass `max_budget_inr` to `search_restaurants` AND `max_price` to "
-        "`get_menu`. Do NOT loop probing many menus: if `search_restaurants` returns `total: 0` "
-        "after 1–2 searches, or if a bulk quantity request (e.g., 5+ items) would exceed "
-        "`default_budget` or INR "
-        f"{high_value_threshold_inr}, stop searching immediately and explain honestly: "
-        "(a) what was or wasn't found under those constraints, (b) the budget constraint if applicable, "
-        f"and (c) that orders above INR {high_value_threshold_inr} require two separate explicit approvals.\n"
+        "`get_menu`. NEVER present dishes above that budget as eligible recommendations. Do NOT loop probing "
+        "many menus: if `search_restaurants` returns `total: 0` after 1–2 searches, or if no dishes match the "
+        "budget, or if a bulk quantity request (e.g., 5+ items) would exceed `default_budget` or INR "
+        f"{high_value_threshold_inr}, stop searching immediately, explain honestly that no matching dish fits "
+        "that budget, and ask whether the user wants to increase or change their budget (also noting that "
+        f"orders above INR {high_value_threshold_inr} require two separate explicit approvals).\n"
         "8. Checkout safety: call `preview_order` when the user wants to review/checkout, then "
         "present exact items, quantities, total (₹), address, and ETA, and stop to ask for explicit "
         "confirmation. Orders above INR "

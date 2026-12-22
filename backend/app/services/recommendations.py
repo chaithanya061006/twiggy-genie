@@ -137,48 +137,103 @@ def classify_weather_bucket(temperature_c: float | None, wmo_code: int | None) -
     return "pleasant", "Mild"
 
 
+def _bucket_from_text_condition(temperature_c: float | None, desc: str) -> tuple[str, str]:
+    low = desc.lower()
+    if any(k in low for k in ("rain", "drizzle", "shower", "storm", "thunder")):
+        return "rainy", desc or "Rain / Showers"
+    if temperature_c is not None and temperature_c >= 32.0:
+        return "hot", desc or "Hot & Sunny"
+    if temperature_c is not None and temperature_c <= 20.0:
+        return "cold", desc or "Cool"
+    if any(k in low for k in ("fog", "mist", "haze")):
+        return "cold", desc or "Foggy / Misty"
+    return "pleasant", desc or "Mild"
+
+
 def fetch_weather_for_coords(lat: float, lng: float, *, cache_key: str) -> dict[str, Any] | None:
-    """Fetch current non-personal weather from Open-Meteo with 12-minute TTL caching."""
+    """Fetch current non-personal weather (Open-Meteo primary w/ retry, wttr.in free backup).
+
+    Sends only rounded city/location coordinates (zero PII) and caches for 12 minutes.
+    """
     now_mono = time.monotonic()
     cached = _WEATHER_CACHE.get(cache_key)
     if cached and now_mono < cached[0]:
         return dict(cached[1])
 
+    headers = {"User-Agent": "TwiggyGenie/1.0 (+https://twiggy-genie-roan-nine.vercel.app)"}
+
+    # 1) Primary: Open-Meteo (CC-BY 4.0) with bounded retry
+    for attempt in range(2):
+        try:
+            resp = httpx.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": round(lat, 3),
+                    "longitude": round(lng, 3),
+                    "current": "temperature_2m,weather_code",
+                    "timezone": "auto",
+                },
+                headers=headers,
+                timeout=6.0,
+            )
+            if resp.status_code == 200:
+                current = resp.json().get("current") or {}
+                temp = current.get("temperature_2m")
+                code = current.get("weather_code")
+                if temp is not None or code is not None:
+                    bucket, condition = classify_weather_bucket(
+                        float(temp) if temp is not None else None,
+                        int(code) if code is not None else None,
+                    )
+                    payload = {
+                        "temperature_c": round(float(temp), 1) if temp is not None else None,
+                        "weather_code": int(code) if code is not None else None,
+                        "bucket": bucket,
+                        "condition": condition,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                        "source": "open-meteo",
+                        "attribution": "Weather data by Open-Meteo.com (CC-BY 4.0)",
+                    }
+                    _WEATHER_CACHE[cache_key] = (now_mono + WEATHER_CACHE_TTL_SECONDS, payload)
+                    return dict(payload)
+            if resp.status_code == 429:
+                break  # Shared-IP rate limit; fall straight through to wttr.in
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.4)
+
+    # 2) Free zero-key backup: wttr.in JSON (city/rounded coordinates only, zero PII)
     try:
-        resp = httpx.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={
-                "latitude": round(lat, 3),
-                "longitude": round(lng, 3),
-                "current": "temperature_2m,weather_code",
-                "timezone": "auto",
-            },
-            timeout=5.0,
+        wresp = httpx.get(
+            f"https://wttr.in/{round(lat, 3)},{round(lng, 3)}",
+            params={"format": "j1"},
+            headers=headers,
+            timeout=6.0,
         )
-        if resp.status_code != 200:
-            return None
-        current = resp.json().get("current") or {}
-        temp = current.get("temperature_2m")
-        code = current.get("weather_code")
-        if temp is None and code is None:
-            return None
-        bucket, condition = classify_weather_bucket(
-            float(temp) if temp is not None else None,
-            int(code) if code is not None else None,
-        )
-        payload = {
-            "temperature_c": round(float(temp), 1) if temp is not None else None,
-            "weather_code": int(code) if code is not None else None,
-            "bucket": bucket,
-            "condition": condition,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "source": "open-meteo",
-            "attribution": "Weather data by Open-Meteo.com (CC-BY 4.0)",
-        }
-        _WEATHER_CACHE[cache_key] = (now_mono + WEATHER_CACHE_TTL_SECONDS, payload)
-        return dict(payload)
+        if wresp.status_code == 200:
+            cond_list = wresp.json().get("current_condition") or []
+            if cond_list:
+                cur = cond_list[0]
+                raw_temp = cur.get("temp_C")
+                temp_f = float(raw_temp) if raw_temp is not None else None
+                desc_list = cur.get("weatherDesc") or []
+                desc = str(desc_list[0].get("value", "Mild")).strip() if desc_list else "Mild"
+                bucket, condition = _bucket_from_text_condition(temp_f, desc)
+                payload = {
+                    "temperature_c": round(temp_f, 1) if temp_f is not None else None,
+                    "weather_code": None,
+                    "bucket": bucket,
+                    "condition": condition,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "source": "wttr.in",
+                    "attribution": "Weather data by wttr.in",
+                }
+                _WEATHER_CACHE[cache_key] = (now_mono + WEATHER_CACHE_TTL_SECONDS, payload)
+                return dict(payload)
     except Exception:
         return None
+
+    return None
 
 
 def _pick_eligible_dishes(

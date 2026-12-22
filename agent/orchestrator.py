@@ -506,6 +506,10 @@ class TwiggyGenieOrchestrator:
         final_reply = ""
         error_code: str | None = None
         seen_read_calls: set[tuple[str, str]] = set()
+        # Enforce effective budget across search_restaurants, get_menu & displayed dish cards!
+        turn_budget_cap: int | None = (
+            int(profile.default_budget_inr) if profile.default_budget_inr is not None else None
+        )
 
         try:
             gemini_client = self._get_gemini_client()
@@ -625,10 +629,23 @@ class TwiggyGenieOrchestrator:
                             )
                             continue
 
+                        # Track & tighten effective budget across search_restaurants & get_menu
+                        call_args = dict(decision.sanitized_args or {})
+                        if t_name == "search_restaurants" and call_args.get("max_budget_inr") is not None:
+                            req_b = int(call_args["max_budget_inr"])
+                            turn_budget_cap = min(turn_budget_cap, req_b) if turn_budget_cap is not None else req_b
+                        elif t_name == "get_menu":
+                            if call_args.get("max_price") is not None:
+                                req_p = int(call_args["max_price"])
+                                turn_budget_cap = min(turn_budget_cap, req_p) if turn_budget_cap is not None else req_p
+                            elif turn_budget_cap is not None:
+                                # Enforce active budget ceiling even if LLM omitted max_price!
+                                call_args["max_price"] = turn_budget_cap
+
                         # Deduplicate identical read-only queries within the same turn to avoid wasteful loops
                         read_key = None
                         if t_name in {"search_restaurants", "get_menu", "view_cart"}:
-                            read_key = (t_name, json.dumps(decision.sanitized_args or {}, sort_keys=True))
+                            read_key = (t_name, json.dumps(call_args, sort_keys=True))
                             if read_key in seen_read_calls:
                                 func_response_parts.append(
                                     types.Part.from_function_response(
@@ -645,7 +662,7 @@ class TwiggyGenieOrchestrator:
                             seen_read_calls.add(read_key)
 
                         emitted_events.append(("tool_call", {"tool_name": t_name, "label": label}))
-                        is_err, res = await mcp.call_tool(t_name, decision.sanitized_args or {})
+                        is_err, res = await mcp.call_tool(t_name, call_args)
 
                         if is_err:
                             err_c = str(res.get("code", "TOOL_ERROR"))
@@ -709,12 +726,18 @@ class TwiggyGenieOrchestrator:
 
                         # Success: update memory, UI cards, and consent state machine
                         conv.preferences_json = update_temp_preferences_from_tool(
-                            conv.preferences_json, t_name, decision.sanitized_args or {}, res
+                            conv.preferences_json, t_name, call_args, res
                         )
                         if t_name == "search_restaurants":
                             cards.restaurants = list(res.get("restaurants") or [])[:10]
                         elif t_name == "get_menu":
-                            cards.dishes = list(res.get("dishes") or [])[:15]
+                            raw_dishes = list(res.get("dishes") or [])
+                            if turn_budget_cap is not None:
+                                raw_dishes = [
+                                    d for d in raw_dishes
+                                    if d.get("price_inr") is None or float(d.get("price_inr")) <= float(turn_budget_cap)
+                                ]
+                            cards.dishes = raw_dishes[:15]
                         elif t_name in {
                             "add_to_cart",
                             "view_cart",

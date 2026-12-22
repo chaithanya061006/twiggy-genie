@@ -575,7 +575,7 @@ export function GenieChatPage() {
   );
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] overflow-hidden bg-stone-50">
+    <div className="flex h-[calc(100dvh-4rem)] min-h-0 overflow-hidden bg-stone-50">
       {/* Desktop sidebar */}
       <aside className="hidden w-72 shrink-0 border-r border-stone-200 md:block">
         {sidebarContent}
@@ -626,21 +626,22 @@ export function GenieChatPage() {
             <button
               type="button"
               onClick={() => setShowRecs((v) => !v)}
-              className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition sm:inline-flex ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 ${
                 showRecs
                   ? 'border-orange-300 bg-orange-50 text-orange-700'
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
               }`}
             >
               <RecSparkles className="h-3 w-3" />
-              Picks
+              <span className="hidden sm:inline">Picks</span>
             </button>
             <Link
               to="/groups"
-              className="hidden items-center gap-1 rounded-full border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:border-orange-300 hover:text-orange-700 sm:inline-flex"
+              aria-label="Group Order"
+              className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-2 py-1 text-[11px] font-semibold text-stone-700 hover:border-orange-300 hover:text-orange-700 sm:px-2.5"
             >
               <Users className="h-3 w-3" />
-              Group
+              <span className="hidden sm:inline">Group</span>
             </Link>
             {ttsSupported && (
               <label className="hidden items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-stone-600 sm:inline-flex">
@@ -670,7 +671,7 @@ export function GenieChatPage() {
         </div>
 
         {/* Message feed */}
-        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5">
           <div className="mx-auto max-w-3xl space-y-4">
             <ErrorAlert message={error} />
 
@@ -685,9 +686,9 @@ export function GenieChatPage() {
             )}
 
             {messages.length === 0 ? (
-              <div className="py-8 text-center">
-                <span className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/25">
-                  <Sparkles className="h-7 w-7" />
+              <div className="pt-4 pb-6 text-center sm:py-8">
+                <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/25 sm:h-14 sm:w-14">
+                  <Sparkles className="h-6 w-6 sm:h-7 sm:w-7" />
                 </span>
                 <h2 className="mt-4 text-2xl font-extrabold text-stone-900">
                   What are you craving today?
@@ -963,14 +964,14 @@ export function GenieChatPage() {
             </div>
           )}
 
-          <div className="mx-auto flex max-w-3xl items-center gap-2">
+          <div className="mx-auto flex max-w-3xl items-center gap-1.5 sm:gap-2">
             {voice.supported && (
               <select
                 value={voice.lang}
                 onChange={(e) => voice.setLang(e.target.value)}
                 disabled={voice.isListening || streaming}
                 aria-label="Voice language"
-                className="hidden h-10 rounded-xl border border-stone-300 bg-stone-50 px-2 text-xs font-semibold text-stone-700 sm:block"
+                className="h-10 shrink-0 rounded-xl border border-stone-300 bg-stone-50 px-1.5 text-xs font-semibold text-stone-700 sm:px-2"
               >
                 {VOICE_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -1013,7 +1014,7 @@ export function GenieChatPage() {
               disabled={streaming}
               placeholder="Ask in English, Hindi or Hinglish (e.g., 300 ke andar veg food batao)…"
               aria-label="Message Twiggy Genie"
-              className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
+              className="min-w-0 flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-sm focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:outline-none sm:px-4"
             />
             {streaming ? (
               <button

@@ -119,7 +119,9 @@ class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    email: EmailStr
+    # Use `str` on response serialization so synthetic eval emails (.local) succeed on /auth/me;
+    # registration and login requests still strictly enforce EmailStr.
+    email: str
     full_name: str
     is_active: bool
     is_eval_user: bool

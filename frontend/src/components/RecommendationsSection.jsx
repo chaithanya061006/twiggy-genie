@@ -282,12 +282,12 @@ export function RecommendationsSection({ compact = false, onAskGenie = null }) {
         </span>
         {weatherInfo && (
           <a
-            href="https://open-meteo.com/"
+            href={weatherInfo.source === 'wttr.in' ? 'https://wttr.in/' : 'https://open-meteo.com/'}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 hover:text-stone-700"
           >
-            Weather by Open-Meteo (CC-BY 4.0)
+            {weatherInfo.attribution || 'Weather by Open-Meteo (CC-BY 4.0)'}
             <ExternalLink className="h-3 w-3" />
           </a>
         )}

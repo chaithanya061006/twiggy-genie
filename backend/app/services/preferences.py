@@ -189,9 +189,11 @@ def get_user_past_order_preferences(db: Session, user: User) -> dict[str, Any]:
         .options(joinedload(Order.items))
         .where(Order.user_id == user.id)
         .order_by(Order.placed_at.desc())
-        .limit(50)
+        .limit(20)
     )
     orders = list(db.scalars(stmt).unique().all())
+    if not orders:
+        return compute_order_preferences_from_orders([], enabled=enabled, cleared_at=cleared_at)
     rids = {str(o.restaurant_id) for o in orders if o.restaurant_id}
     rest_names: dict[str, str] = {}
     if rids:
