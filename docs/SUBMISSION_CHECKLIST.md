@@ -25,12 +25,13 @@
 - [x] Zero exposed secrets in full Git history (4 commits, 164 blobs scanned)
 - [x] 14 actual desktop & mobile frontend screenshots in `docs/screenshots/`
 - [x] Production hardening (`CORS`/`MCP_ALLOWED_HOSTS` wildcard block in prod, 1 MB body limit, security headers, `TRUST_PROXY_HEADERS`)
-- [ ] **Rotate Neon DB password** (user action in Neon Console → local `.env`)
+- [x] **Rotate Neon DB password** (completed & connectivity verified)
 - [x] **Complete M6 evaluation run** (40/40 attempted: **37 passed, 3 failed, 0 incomplete**, **22/22** separate safety probes)
-- [ ] **Create/confirm GitHub repository URL** and push local `main` (requires user approval)
-- [ ] **Deploy public HTTPS frontend, backend, and `/mcp` endpoint** (requires user approval)
-- [ ] **Run remote MCP client & public browser smoke tests** against deployed URLs
-- [ ] **Record 2–3 minute demo video** using script below
+- [x] **Push sanitized `public-main` to GitHub** (`https://github.com/chaithanya061006/twiggy-genie`, restricted dataset omitted)
+- [x] **Deploy public HTTPS frontend, backend, and `/mcp` endpoint** (Vercel + Render Free `$0/mo`)
+- [x] **Run remote MCP client & public browser smoke tests** (`25/25` MCP/auth, `5/5` REST/Gemini/memory, `13/13` Playwright E2E)
+- [ ] **Ensure GitHub repo visibility matches competition requirement** (Public if judges need source access)
+- [ ] **Record 2–3 minute demo video** using script in [SUBMISSION_REPORT.md](SUBMISSION_REPORT.md)
 - [ ] **Submit competition form** (user action — agent will NOT submit)
 
 ## 2–3 Minute Demonstration Video Script

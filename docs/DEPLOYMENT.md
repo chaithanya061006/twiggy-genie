@@ -1,6 +1,12 @@
 # Twiggy Genie — Cloud Deployment Plan & Guide
 
-> **Status:** Planning complete — **NOT deployed yet**. Awaiting explicit user approval of hosting provider and Neon credential rotation before creating any public resources.
+> **Status:** **LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`).
+> - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app
+> - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com
+> - **MCP Server (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp
+> - **GitHub (sanitized):** https://github.com/chaithanya061006/twiggy-genie
+>
+> Measured cold-start latency: MCP `/health` **`33.5 s` cold / `619 ms` warm**; API `/health` **`940 ms`–`1,426 ms` warm**; Vercel `/` **`302 ms`**.
 
 ## Recommended Architecture (Free / Low-Cost Competition Setup)
 

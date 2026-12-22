@@ -2,8 +2,14 @@
 
 Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreSQL (Neon)**, **SQLAlchemy 2.x**, **Alembic**, **JWT (Argon2)**, **Official Python MCP SDK (Streamable HTTP)**, **Gemini API**, **React + Tailwind CSS**, and **Pytest**.
 
-> **Current status:** **Phases 1–6 complete + Phase 7 local M6 evaluation & hardening complete** (`37/40` official intents passed, `22/22` separate adversarial safety probes passed, `0` npm vulnerabilities, `0` exposed secrets in full Git history). GitHub publishing, Neon DB password rotation, and public cloud deployment are awaiting approval.  
-> See [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
+> **Current status:** **LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`).  
+> - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app  
+> - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health`)  
+> - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
+> - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
+> - **GitHub (sanitized):** https://github.com/chaithanya061006/twiggy-genie  
+>  
+> Local M6 benchmark: **`37/40` (`92.50%`)** official intents passed, **`22/22` (`100%`)** separate adversarial safety probes passed. Public deployment verification: **`13/13` remote MCP tools verified**, **`25/25`** MCP/auth/eval checks, **`5/5`** REST/Gemini/memory checks, **`13/13`** live Playwright E2E checks (`0` console errors, `0` failed requests). See [docs/SUBMISSION_REPORT.md](docs/SUBMISSION_REPORT.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/DATASET_SETUP.md](docs/DATASET_SETUP.md).
 
 ---
 
