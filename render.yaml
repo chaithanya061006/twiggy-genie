@@ -6,7 +6,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    dockerCommand: sh -c "alembic upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75"
+    dockerCommand: /app/start-api.sh
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
