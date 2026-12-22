@@ -230,7 +230,9 @@ export function GenieChatPage() {
   }, [loadConversations]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length > 0) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages, streaming]);
 
   useEffect(() => {

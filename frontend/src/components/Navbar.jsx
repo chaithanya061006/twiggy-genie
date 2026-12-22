@@ -42,7 +42,7 @@ export function Navbar() {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Primary navigation">
+        <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
           <NavLink to="/restaurants" className={navLinkClass}>
             <UtensilsCrossed className="h-4 w-4" />
             Discover
@@ -86,7 +86,7 @@ export function Navbar() {
 
               <Link
                 to="/profile"
-                className="hidden items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-100 md:inline-flex"
+                className="hidden items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-100 lg:inline-flex"
               >
                 <User className="h-4 w-4 text-stone-500" />
                 <span className="max-w-[120px] truncate">
@@ -99,13 +99,13 @@ export function Navbar() {
                 onClick={handleLogout}
                 title="Sign out"
                 aria-label="Sign out"
-                className="hidden rounded-xl p-2 text-stone-500 transition hover:bg-rose-50 hover:text-rose-600 md:inline-flex"
+                className="hidden rounded-xl p-2 text-stone-500 transition hover:bg-rose-50 hover:text-rose-600 lg:inline-flex"
               >
                 <LogOut className="h-4 w-4" />
               </button>
             </>
           ) : (
-            <div className="hidden items-center gap-2 md:flex">
+            <div className="hidden items-center gap-2 lg:flex">
               <Link
                 to="/login"
                 className="rounded-xl px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100"
@@ -121,22 +121,22 @@ export function Navbar() {
             </div>
           )}
 
-          {/* Mobile menu button */}
+          {/* Mobile / tablet menu button */}
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Toggle navigation menu"
             aria-expanded={mobileOpen}
-            className="inline-flex rounded-xl border border-stone-200 p-2 text-stone-700 md:hidden"
+            className="inline-flex rounded-xl border border-stone-200 p-2 text-stone-700 lg:hidden"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile drawer */}
+      {/* Mobile / tablet drawer */}
       {mobileOpen && (
-        <div className="border-t border-stone-200 bg-white px-4 py-3 md:hidden">
+        <div className="border-t border-stone-200 bg-white px-4 py-3 lg:hidden">
           <div className="flex flex-col gap-1">
             <NavLink to="/restaurants" className={navLinkClass} onClick={() => setMobileOpen(false)}>
               <UtensilsCrossed className="h-4 w-4" />
