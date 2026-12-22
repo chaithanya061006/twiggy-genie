@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { formatINR } from '../utils/constants';
+import { DishImage } from './DishImage';
 
 export function CartDrawer() {
   const { cart, drawerOpen, setDrawerOpen, updateItemQuantity, removeItem, clearCart } = useCart();
@@ -92,7 +93,14 @@ export function CartDrawer() {
 
               <ul className="divide-y divide-stone-100">
                 {items.map((item) => (
-                  <li key={item.dish_id} className="flex items-start justify-between gap-3 py-3">
+                  <li key={item.dish_id} className="flex items-start gap-3 py-3">
+                    <DishImage
+                      name={item.name}
+                      vegType={item.veg_type}
+                      jainFriendly={Boolean(item.jain_friendly)}
+                      className="h-14 w-14 shrink-0"
+                      roundedClass="rounded-lg"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-stone-900">{item.name}</p>
                       <p className="text-xs text-stone-500">

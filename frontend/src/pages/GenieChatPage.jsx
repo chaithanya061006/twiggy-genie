@@ -23,6 +23,7 @@ import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { SUGGESTED_PROMPTS, formatINR, getOrderStatusBadgeClass } from '../utils/constants';
 import { ErrorAlert } from '../components/ErrorAlert';
+import { DishImage } from '../components/DishImage';
 
 function renderSafeInline(text) {
   if (!text) return null;
@@ -543,16 +544,25 @@ export function GenieChatPage() {
                         {msg.cards.dishes.slice(0, 4).map((d) => (
                           <div
                             key={d.dish_id || d.id}
-                            className="rounded-xl border border-stone-200 bg-white p-3 text-xs shadow-xs"
+                            className="flex items-center gap-2.5 rounded-xl border border-stone-200 bg-white p-2.5 text-xs shadow-xs"
                           >
-                            <div className="flex justify-between gap-2 font-bold text-stone-900">
-                              <span className="truncate">{d.name}</span>
-                              <span>{formatINR(d.price_inr ?? d.price)}</span>
+                            <DishImage
+                              name={d.name}
+                              vegType={d.veg_type}
+                              jainFriendly={Boolean(d.jain_friendly)}
+                              className="h-12 w-12 shrink-0"
+                              roundedClass="rounded-lg"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex justify-between gap-2 font-bold text-stone-900">
+                                <span className="truncate">{d.name}</span>
+                                <span>{formatINR(d.price_inr ?? d.price)}</span>
+                              </div>
+                              <p className="mt-0.5 text-stone-500">
+                                <span className="font-mono">{d.dish_id || d.id}</span> · Spice{' '}
+                                {d.spice_level}/5{d.jain_friendly ? ' · Jain' : ''}
+                              </p>
                             </div>
-                            <p className="mt-0.5 text-stone-500">
-                              <span className="font-mono">{d.dish_id || d.id}</span> · Spice{' '}
-                              {d.spice_level}/5{d.jain_friendly ? ' · Jain' : ''}
-                            </p>
                           </div>
                         ))}
                       </div>

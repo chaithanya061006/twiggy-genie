@@ -5,6 +5,7 @@ import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { formatINR } from '../utils/constants';
+import { DishImage } from '../components/DishImage';
 
 export function CartPage() {
   const { token } = useAuth();
@@ -116,7 +117,15 @@ export function CartPage() {
               {items.map((item) => (
                 <div key={item.dish_id} className="p-4 sm:p-5">
                   <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                    <div>
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <DishImage
+                        name={item.name}
+                        vegType={item.veg_type}
+                        jainFriendly={Boolean(item.jain_friendly)}
+                        className="h-16 w-16 shrink-0"
+                        roundedClass="rounded-xl"
+                      />
+                      <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-bold text-stone-900">{item.name}</h3>
                         <span className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] text-stone-600">
@@ -127,6 +136,7 @@ export function CartPage() {
                         {formatINR(item.unit_price_inr)} each · Spice {item.spice_level}/5
                         {item.jain_friendly ? ' · Jain-friendly' : ''}
                       </p>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">

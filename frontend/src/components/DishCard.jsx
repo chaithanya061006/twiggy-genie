@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Flame, Star, Clock, Plus, Minus, ShieldAlert, Leaf } from 'lucide-react';
 import { formatINR, getAllergenLabel, getDietMeta } from '../utils/constants';
+import { DishImage } from './DishImage';
 
 export function DishCard({
   dish,
@@ -19,8 +20,15 @@ export function DishCard({
   };
 
   return (
-    <article className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 shadow-xs transition hover:border-orange-200">
+    <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-stone-200 bg-white p-4 shadow-xs transition hover:border-orange-200">
       <div>
+        <DishImage
+          name={dish.name}
+          vegType={dish.veg_type}
+          jainFriendly={Boolean(dish.jain_friendly)}
+          className="mb-3 h-40 w-full"
+          roundedClass="rounded-xl"
+        />
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span
