@@ -80,6 +80,10 @@ class UserProfile(Base):
     diet: Mapped[str] = mapped_column(String(16), nullable=False, default="veg")
     allergens: Mapped[list[str]] = mapped_column(JSON_LIST, nullable=False, default=list)
     default_budget_inr: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    preference_memory_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    preference_memory_cleared_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False

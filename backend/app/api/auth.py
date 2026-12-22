@@ -19,6 +19,7 @@ from backend.app.db.session import get_db
 from backend.app.models.commerce import Cart
 from backend.app.models.user import User, UserProfile
 from backend.app.schemas.auth import (
+    PreferenceMemoryToggleRequest,
     ProfileUpdateRequest,
     TokenResponse,
     UserLoginRequest,
@@ -27,6 +28,7 @@ from backend.app.schemas.auth import (
     UserResponse,
 )
 from backend.app.services.commerce import invalidate_open_confirmations
+from backend.app.services import preferences as pref_svc
 
 router = APIRouter(tags=["auth"])
 
@@ -199,3 +201,31 @@ def update_profile(
     db.commit()
     db.refresh(profile)
     return UserProfileResponse.model_validate(profile)
+
+
+@router.get("/profile/preferences")
+def get_learned_preferences(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return G2 preference memory derived strictly from the user's own past orders."""
+    return pref_svc.get_user_past_order_preferences(db, current_user)
+
+
+@router.put("/profile/preferences")
+def toggle_learned_preferences(
+    payload: PreferenceMemoryToggleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Enable or disable learned past-order preference memory for this user."""
+    return pref_svc.set_preference_memory_enabled(db, current_user, payload.enabled)
+
+
+@router.delete("/profile/preferences")
+def reset_learned_preferences(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Clear learned preference memory without deleting actual order history."""
+    return pref_svc.clear_preference_memory(db, current_user)

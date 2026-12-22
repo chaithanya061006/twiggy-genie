@@ -1,14 +1,64 @@
-import { useState } from 'react';
-import { ShieldCheck, Save, Lock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ShieldCheck, Save, Lock, Brain, Trash2 } from 'lucide-react';
+import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { ALLERGENS, CITIES, DIET_OPTIONS } from '../utils/constants';
+import { ALLERGENS, CITIES, DIET_OPTIONS, formatINR } from '../utils/constants';
 import { ErrorAlert } from '../components/ErrorAlert';
 
 export function ProfilePage() {
-  const { user, profile, updateProfile } = useAuth();
+  const { user, profile, token, updateProfile } = useAuth();
   const toast = useToast();
   const isEvalUser = Boolean(user?.is_eval_user);
+
+  const [prefs, setPrefs] = useState(null);
+  const [prefsBusy, setPrefsBusy] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    apiRequest('/profile/preferences', { token })
+      .then((res) => setPrefs(res))
+      .catch(() => setPrefs(null));
+  }, [token]);
+
+  const handleToggleMemory = async () => {
+    if (!prefs || prefsBusy) return;
+    setPrefsBusy(true);
+    try {
+      const updated = await apiRequest('/profile/preferences', {
+        method: 'PUT',
+        token,
+        body: { enabled: !prefs.enabled },
+      });
+      setPrefs(updated);
+      toast.success(
+        updated.enabled
+          ? 'Past-order preference memory enabled.'
+          : 'Past-order preference memory disabled.'
+      );
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setPrefsBusy(false);
+    }
+  };
+
+  const handleClearMemory = async () => {
+    if (prefsBusy) return;
+    setPrefsBusy(true);
+    try {
+      const updated = await apiRequest('/profile/preferences', {
+        method: 'DELETE',
+        token,
+      });
+      setPrefs(updated);
+      toast.info('Learned preference memory cleared (your order history is untouched).');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setPrefsBusy(false);
+    }
+  };
 
   const [form, setForm] = useState({
     city: profile?.city || 'Bengaluru',
@@ -197,6 +247,91 @@ export function ProfilePage() {
           </button>
         </div>
       </form>
+
+      {/* G2: Past-Order Preference Memory Controls */}
+      <section className="mt-6 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="inline-flex items-center gap-2 text-lg font-extrabold text-stone-900">
+              <Brain className="h-5 w-5 text-orange-600" />
+              Past-Order Preference Memory
+            </h2>
+            <p className="mt-1 text-xs text-stone-500">
+              Derived strictly from your own order history so Genie can answer &ldquo;Order my
+              usual&rdquo; or &ldquo;Same as last time&rdquo;. Never places orders automatically
+              and always revalidates diet, allergens, price &amp; availability.
+            </p>
+          </div>
+          {prefs && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={prefsBusy}
+                onClick={handleToggleMemory}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                  prefs.enabled
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : 'border-stone-300 bg-stone-100 text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                {prefs.enabled ? 'Memory: Enabled' : 'Memory: Disabled'}
+              </button>
+              <button
+                type="button"
+                disabled={prefsBusy}
+                onClick={handleClearMemory}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear Memory
+              </button>
+            </div>
+          )}
+        </div>
+
+        {prefs && (
+          <div className="mt-4 rounded-2xl border border-stone-100 bg-stone-50 p-4 text-xs text-stone-700">
+            {!prefs.enabled ? (
+              <p>Preference memory is disabled. Genie will not reference past orders.</p>
+            ) : !prefs.has_history ? (
+              <p>No past orders recorded since your last memory reset. Genie will never invent order history.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <p className="font-bold text-stone-900">
+                    Favourite Restaurants ({prefs.order_count} orders)
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-stone-600">
+                    {prefs.favourite_restaurants.map((r) => (
+                      <li key={r.restaurant_id}>
+                        {r.name} ({r.order_count}×)
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-bold text-stone-900">Frequently Ordered</p>
+                  <ul className="mt-1 space-y-0.5 text-stone-600">
+                    {prefs.frequently_ordered_dishes.slice(0, 3).map((d) => (
+                      <li key={d.dish_id}>
+                        {d.name} (typ. ×{d.typical_quantity}, {d.order_count}×)
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                {prefs.typical_spending_range_inr && (
+                  <p className="sm:col-span-2 text-stone-600">
+                    Typical spend:{' '}
+                    <strong>{formatINR(prefs.typical_spending_range_inr.min_inr)}</strong> –{' '}
+                    <strong>{formatINR(prefs.typical_spending_range_inr.max_inr)}</strong> (avg{' '}
+                    {formatINR(prefs.typical_spending_range_inr.avg_inr)})
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

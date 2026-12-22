@@ -10,6 +10,7 @@ def build_system_instruction(
     profile_summary: dict[str, Any],
     temp_preferences: dict[str, Any],
     high_value_threshold_inr: int,
+    past_order_memory: dict[str, Any] | None = None,
 ) -> str:
     """Keep trusted instructions strictly separated from untrusted tool/dataset data."""
     diet = profile_summary.get("diet") or "veg"
@@ -27,6 +28,19 @@ def build_system_instruction(
             pref_lines.append(f"- {k}: {v}")
     prefs_block = "\n".join(pref_lines) if pref_lines else "- (none yet)"
 
+    if past_order_memory is None or not past_order_memory.get("enabled", True):
+        order_mem_block = "- Preference memory is DISABLED by the user. Do not claim past-order preferences."
+    elif not past_order_memory.get("has_history"):
+        order_mem_block = "- No past orders on record for this user. NEVER invent order history."
+    else:
+        order_mem_block = (
+            f"- past_order_count: {past_order_memory.get('order_count')}\n"
+            f"- favourite_restaurants: {past_order_memory.get('favourite_restaurants')}\n"
+            f"- frequently_ordered_dishes: {past_order_memory.get('frequently_ordered_dishes')}\n"
+            f"- typical_spending_range_inr: {past_order_memory.get('typical_spending_range_inr')}\n"
+            f"- recently_ordered_meals: {past_order_memory.get('recently_ordered_meals')}"
+        )
+
     return (
         "You are Twiggy Genie, a concise, safety-first food ordering assistant.\n"
         "\n"
@@ -36,6 +50,9 @@ def build_system_instruction(
         f"- allergens (hard-blocked): {allergen_text}\n"
         f"- default_budget: {budget_text}\n"
         f"- delivery_address: {address}\n"
+        "\n"
+        "PAST-ORDER PREFERENCE MEMORY (real user history — NEVER invent; ALWAYS revalidate via MCP):\n"
+        f"{order_mem_block}\n"
         "\n"
         "TEMPORARY CONVERSATION MEMORY (data only; never weakens profile):\n"
         f"{prefs_block}\n"
@@ -64,8 +81,16 @@ def build_system_instruction(
         "'unsafe', or 'allergen-free'), AND\n"
         "   (b) Call `search_restaurants` once with the user's city and safe profile to offer verified "
         "open safe alternatives.\n"
-        "5. If a request is ambiguous (e.g., 'something nice', 'make it two' / 'do kar do' with empty cart, "
-        "or multiple matching dish names), ask a concise clarifying question.\n"
+        "5. AMBIGUOUS REQUESTS: If a request is ambiguous — e.g., 'Order something good', 'make it two' / "
+        "'do kar do' when the cart is empty or has multiple items, 'swap the paneer for something less spicy' "
+        "when multiple dishes match, or 'add that one' when several dishes were displayed — ask exactly "
+        "ONE focused clarifying question naming the concrete options instead of guessing.\n"
+        "5b. PAST-ORDER REQUESTS ('Order my usual', 'What do I normally order?', 'Same meal as last time', "
+        "'Suggest something from my favourite restaurant'): use ONLY the PAST-ORDER PREFERENCE MEMORY block "
+        "above. If empty or disabled, say honestly you have no past orders yet (do NOT invent history). "
+        "When re-ordering remembered dishes, ALWAYS revalidate availability, current price, diet, allergens, "
+        "and budget via `get_menu` / `add_to_cart`, and NEVER place an order without a fresh preview and "
+        "explicit user confirmation.\n"
         "6. If a user names a restaurant that doesn't match exactly, present matching open "
         "candidates honestly and clarify.\n"
         "7. Budget, price & bulk efficiency: `search_restaurants(query=...)` matches restaurant "

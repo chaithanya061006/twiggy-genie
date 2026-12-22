@@ -63,6 +63,7 @@ from agent.schemas import (
 from agent.streaming import format_sse_event
 from backend.app.models.agent import Conversation
 from backend.app.models.user import User
+from backend.app.services.preferences import get_user_past_order_preferences
 
 
 def _extract_usage_dict(response: Any) -> dict[str, int]:
@@ -477,10 +478,12 @@ class TwiggyGenieOrchestrator:
             "default_budget_inr": profile.default_budget_inr,
             "address": profile.address,
         }
+        past_order_memory = get_user_past_order_preferences(db, user)
         system_instruction = build_system_instruction(
             profile_summary=profile_summary,
             temp_preferences=dict(conv.preferences_json or {}),
             high_value_threshold_inr=self.config.high_value_threshold_inr,
+            past_order_memory=past_order_memory,
         )
 
         history_rows = load_bounded_history(

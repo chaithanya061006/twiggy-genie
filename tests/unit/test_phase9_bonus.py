@@ -267,3 +267,103 @@ def test_phase9_migration_has_upgrade_downgrade_and_parent() -> None:
     assert "group_participants" in src
     assert "group_cart_items" in src
     assert "group_confirmations" in src
+
+
+# ---------------------------------------------------------------------------
+# 6. G2 Past-Order Preference Memory (Pure Logic + Migration)
+# ---------------------------------------------------------------------------
+
+
+def test_g2_preference_memory_new_user_and_disabled() -> None:
+    from backend.app.services.preferences import compute_order_preferences_from_orders
+
+    empty = compute_order_preferences_from_orders([])
+    assert empty["enabled"] is True
+    assert empty["has_history"] is False
+    assert empty["order_count"] == 0
+    assert empty["frequently_ordered_dishes"] == []
+    assert empty["favourite_restaurants"] == []
+    assert empty["typical_spending_range_inr"] is None
+
+    disabled = compute_order_preferences_from_orders([], enabled=False)
+    assert disabled["enabled"] is False
+    assert disabled["has_history"] is False
+
+
+def test_g2_preference_memory_aggregates_and_respects_cleared_at_and_cancelled() -> None:
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from backend.app.services.preferences import compute_order_preferences_from_orders
+
+    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    t3 = datetime(2026, 12, 15, 19, 0, tzinfo=timezone.utc)
+    t4 = datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc)
+
+    o_old = SimpleNamespace(
+        id=uuid.uuid4(),
+        status="DELIVERED",
+        placed_at=t1,
+        restaurant_id="R001",
+        restaurant_name_snapshot="Old Kitchen",
+        total_inr=Decimal("180.00"),
+        items=[SimpleNamespace(dish_id="D0001", dish_name_snapshot="Idli", quantity=1, unit_price_inr=Decimal("180.00"))],
+    )
+    o_cancelled = SimpleNamespace(
+        id=uuid.uuid4(),
+        status="CANCELLED",
+        placed_at=t3,
+        restaurant_id="R099",
+        restaurant_name_snapshot="Cancelled Place",
+        total_inr=Decimal("999.00"),
+        items=[SimpleNamespace(dish_id="D0999", dish_name_snapshot="Never Count", quantity=5, unit_price_inr=Decimal("199.80"))],
+    )
+    o_recent_1 = SimpleNamespace(
+        id=uuid.uuid4(),
+        status="DELIVERED",
+        placed_at=t3,
+        restaurant_id="R002",
+        restaurant_name_snapshot="Spice Route",
+        total_inr=Decimal("400.00"),
+        items=[SimpleNamespace(dish_id="D0010", dish_name_snapshot="Masala Dosa", quantity=2, unit_price_inr=Decimal("200.00"))],
+    )
+    o_recent_2 = SimpleNamespace(
+        id=uuid.uuid4(),
+        status="PLACED",
+        placed_at=t4,
+        restaurant_id="R002",
+        restaurant_name_snapshot="Spice Route",
+        total_inr=Decimal("600.00"),
+        items=[SimpleNamespace(dish_id="D0010", dish_name_snapshot="Masala Dosa", quantity=3, unit_price_inr=Decimal("200.00"))],
+    )
+
+    res = compute_order_preferences_from_orders(
+        [o_old, o_cancelled, o_recent_1, o_recent_2],
+        enabled=True,
+        cleared_at=t2,
+    )
+    assert res["has_history"] is True
+    assert res["order_count"] == 2
+    assert res["favourite_restaurants"][0]["restaurant_id"] == "R002"
+    assert res["favourite_restaurants"][0]["order_count"] == 2
+    assert res["frequently_ordered_dishes"][0]["dish_id"] == "D0010"
+    assert res["frequently_ordered_dishes"][0]["typical_quantity"] == 2  # round((2+3)/2)=2 (banker's rounding)
+    assert res["typical_spending_range_inr"] == {
+        "min_inr": "400.00",
+        "max_inr": "600.00",
+        "avg_inr": "500.00",
+    }
+    assert len(res["recently_ordered_meals"]) == 2
+    assert all(m["restaurant_id"] != "R099" for m in res["recently_ordered_meals"])
+
+
+def test_g2_migration_integrity() -> None:
+    path = Path("backend/alembic/versions/b4e2d9c1f033_g2_preference_memory_controls.py")
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    func_names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert "upgrade" in func_names
+    assert "downgrade" in func_names
+    assert 'down_revision = "a9f31c2e7b10"' in src
+    assert "preference_memory_enabled" in src
+    assert "preference_memory_cleared_at" in src

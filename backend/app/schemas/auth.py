@@ -110,6 +110,8 @@ class UserProfileResponse(BaseModel):
     diet: str
     allergens: list[str]
     default_budget_inr: int | None
+    preference_memory_enabled: bool = True
+    preference_memory_cleared_at: datetime | None = None
     updated_at: datetime
 
 
@@ -123,6 +125,10 @@ class UserResponse(BaseModel):
     is_eval_user: bool
     created_at: datetime
     profile: UserProfileResponse
+
+
+class PreferenceMemoryToggleRequest(BaseModel):
+    enabled: bool
 
 
 class TokenResponse(BaseModel):

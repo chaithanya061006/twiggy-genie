@@ -203,6 +203,8 @@ export function GenieChatPage() {
 
   const streamAbortRef = useRef(null);
   const orderStreamAbortRef = useRef(null);
+  const lastOrderStatusRef = useRef({});
+  const reconnectTimerRef = useRef(null);
   const endRef = useRef(null);
 
   // Prefill prompt from homepage without auto-sending
@@ -235,6 +237,9 @@ export function GenieChatPage() {
     return () => {
       streamAbortRef.current?.abort();
       orderStreamAbortRef.current?.abort();
+      if (reconnectTimerRef.current) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
           window.speechSynthesis.cancel();
@@ -246,10 +251,62 @@ export function GenieChatPage() {
   }, []);
 
   const subscribeToOrderStatus = useCallback(
-    (orderId) => {
+    (orderId, attempt = 0) => {
+      if (!orderId) return;
       orderStreamAbortRef.current?.abort();
+      if (reconnectTimerRef.current) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       const controller = new AbortController();
       orderStreamAbortRef.current = controller;
+      const terminalStates = new Set(['DELIVERED', 'CANCELLED']);
+      let reachedTerminal = false;
+
+      const handleOrderUpdate = (orderObj) => {
+        const oid = orderObj.id || orderObj.order_id;
+        const nextStatus = orderObj.status;
+        if (!oid || !nextStatus) return;
+
+        setLiveOrder((prev) =>
+          prev && prev.id === oid ? { ...prev, ...orderObj, status: nextStatus } : orderObj
+        );
+        // Sync inline order cards directly inside chat feed (zero refresh, zero Gemini calls)
+        setMessages((prev) => {
+          const updatedCards = prev.map((m) =>
+            m.cards?.order?.id === oid
+              ? { ...m, cards: { ...m.cards, order: { ...m.cards.order, ...orderObj, status: nextStatus } } }
+              : m
+          );
+          const prevKnown = lastOrderStatusRef.current[oid];
+          lastOrderStatusRef.current[oid] = nextStatus;
+          if (prevKnown && prevKnown !== nextStatus) {
+            const labels = {
+              ACCEPTED: 'Restaurant accepted your order!',
+              PREPARING: 'Your food is now being prepared.',
+              OUT_FOR_DELIVERY: 'Your order is out for delivery!',
+              DELIVERED: 'Order delivered — enjoy your meal!',
+              CANCELLED: 'Your order was cancelled.',
+            };
+            return [
+              ...updatedCards,
+              {
+                id: `live-${oid}-${nextStatus}-${Date.now()}`,
+                role: 'assistant',
+                isLiveUpdate: true,
+                content: `Live order update (${nextStatus}): ${labels[nextStatus] || `Status changed to ${nextStatus}.`}`,
+                tool_trace: [],
+                cards: { order: { ...orderObj, id: oid, status: nextStatus } },
+              },
+            ];
+          }
+          return updatedCards;
+        });
+
+        if (terminalStates.has(nextStatus)) {
+          reachedTerminal = true;
+        }
+      };
 
       streamSseRequest(
         `/orders/${encodeURIComponent(orderId)}/stream?poll_interval_seconds=2&max_duration_seconds=300`,
@@ -260,13 +317,29 @@ export function GenieChatPage() {
           onUnauthorized: (msg) => logout(msg),
           onEvent: (eventName, payload) => {
             if (eventName === 'order_status' && payload?.id) {
-              setLiveOrder(payload);
+              handleOrderUpdate(payload);
+            } else if (eventName === 'stream_end' && terminalStates.has(payload?.status)) {
+              reachedTerminal = true;
             }
           },
         }
-      ).catch(() => {
-        // swallow abort/transient tracking drop
-      });
+      )
+        .then(() => {
+          if (!reachedTerminal && !controller.signal.aborted && attempt < 5) {
+            const delayMs = Math.min(15000, 1500 * 2 ** attempt);
+            reconnectTimerRef.current = window.setTimeout(() => {
+              subscribeToOrderStatus(orderId, attempt + 1);
+            }, delayMs);
+          }
+        })
+        .catch(() => {
+          if (!reachedTerminal && !controller.signal.aborted && attempt < 5) {
+            const delayMs = Math.min(15000, 1500 * 2 ** attempt);
+            reconnectTimerRef.current = window.setTimeout(() => {
+              subscribeToOrderStatus(orderId, attempt + 1);
+            }, delayMs);
+          }
+        });
     },
     [token, logout]
   );

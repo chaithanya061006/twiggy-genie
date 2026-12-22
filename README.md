@@ -89,10 +89,13 @@ All four IndiaAI Open Round 2 bonus capabilities are implemented without paid AP
 3. **Group Ordering (`/groups`, `/groups/join`, `/groups/:groupId`):** Expiring/revocable SHA-256-hashed invite links, personal + shared-consumer union diet/allergen enforcement, cross-contact disclaimer, single-restaurant lock, optimistic `version` + row locking, host-only preview + two-stage `>₹2,000` approval, zero real payments, authenticated SSE sync (zero Gemini calls). Additive migration: `a9f31c2e7b10` (rollback: `alembic downgrade 64ee8ceed285`).
 4. **Time-of-Day & Weather Recommendations (`/api/v1/recommendations/*`):** Five local-time meal windows + **Open-Meteo** free non-commercial API (**CC-BY 4.0** attribution shown in UI, city-centroid only, 12-min cache, zero PII, graceful fallback to time-based picks on failure).
 
-### Phase 9 Local Bonus Test Results (Separate from Official 40-Intent Evals)
-- Pure-Python backend unit tests (`pytest --noconftest`): **83/83 passed** (includes **65/65** new Phase 9 tests).
-- Frontend Vitest suite: **14/14 passed** (includes 3 new Phase 9 speech/recommendations tests).
-- Frontend ESLint: **0 errors**, Vite build: **success**, `npm audit --omit=dev`: **0 vulnerabilities**, `frontend/dist` secret hits: **0**.
+### Phase 9 Local Bonus Test Results & Requirements Audit (Separate from Official 40-Intent Evals)
+- Full requirement-by-requirement audit: [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md) (M1–M6, G1–G3, B1–B5).
+- **G2 Past-Order Preference Memory** (`GET/PUT/DELETE /api/v1/profile/preferences`, migration `b4e2d9c1f033`): derives favourite restaurants, frequent dishes, typical quantities/spend & recent meals strictly from real non-cancelled orders with enable/disable/clear controls in Profile.
+- **G3 Live Order Tracking in Chat:** SSE updates inline order cards and appends transition bubbles directly inside Genie chat with auto-reconnect (zero Gemini calls).
+- **M3 Live `tools/list` Audit (`2025-11-25`):** **13/13** tools expose typed `inputSchema` + `outputSchema` + `structuredContent`; missing token `401`, invalid token rejected, cart-change invalidation (`CONFIRMATION_INVALIDATED`), replay blocked (`CONFIRMATION_ALREADY_USED`).
+- **M6 Latest Verified Live Run (Phase 8):** **`38/40` (`95.00%`)** intents passed (`#10` & `#24` allergy-warning wording only; `0` incomplete; `0` unsafe orders), **`40/40`** tool selection, **`94` MCP tool calls** (`2.35`/intent) vs **`132` Gemini API calls** (`3.30`/intent), avg **`10.6s`** / med **`9.9s`** / P95 **`21.7s`**, **`316,797` in / `6,749` out / `323,546` total tokens**, **`$0.00` billed inference** (free tier) vs **`~$0.1119` est. equiv. paid usage** (`$0.30/1M` in, `$2.50/1M` out), **`$0.00/mo` hosting**.
+- Pure-Python backend unit tests (`pytest --noconftest`): **86/86 passed**; Frontend Vitest: **14/14 passed**; ESLint: **0 errors**; Vite build: **success**; `npm audit --omit=dev`: **0 vulnerabilities**.
 
 ---
 

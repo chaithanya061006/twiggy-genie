@@ -1,0 +1,79 @@
+# Twiggy Genie — Complete Competition Requirements Audit (IndiaAI Open Round 2)
+
+> **Audit Date:** 2026-12-22  
+> **Scope:** Mandatory requirements **M1–M6**, good-to-have goals **G1–G3**, and all **4 Phase 9 bonus features**.  
+> **Methodology:** Inspected actual source code and executed live verification probes (real Streamable HTTP `/mcp`, real Gemini `gemini-3.5-flash-lite`, real Neon PostgreSQL) + pure-Python Pytest (`86/86`) + frontend Vitest (`14/14`) + ESLint (`0`) + Vite build + `npm audit --omit=dev` (`0` vulnerabilities). No credentials, JWT tokens, or restricted dataset records appear in this report.
+
+---
+
+## Status Legend
+
+- **Implemented and verified** — confirmed in source code AND verified by automated tests and/or live execution against the real stack.
+- **Implemented but not fully verified** — implemented in source code and unit-tested locally, awaiting deployment/Linux-DB verification (e.g., Phase 9 additions not yet pushed to Render/Vercel, or Windows Application Control blocking local `psycopg_binary`).
+- **Partially implemented** — meaningful code exists, with a documented gap remaining.
+- **Missing** — not implemented.
+
+---
+
+## Requirement-by-Requirement Matrix
+
+| ID | Exact Requirement | Status | Relevant Source Files | API Endpoints / MCP Tools | Test Evidence | Remaining Limitations |
+| --- | --- | --- | --- | --- | --- | --- |
+| **M1** | Auth & profile: signup, login, address, `veg`/`jain`/`eggetarian`/`nonveg`, allergens, default budget, per-user isolation, `POST /api/eval/token` | **Implemented and verified** | `backend/app/models/user.py`, `backend/app/schemas/auth.py`, `backend/app/api/auth.py`, `backend/app/api/eval.py`, `backend/app/core/security.py`, `frontend/src/pages/ProfilePage.jsx` | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET/PUT /api/v1/profile`, `POST /api/eval/token` | Argon2id + JWT unit tests pass (`test_eta_and_dietary.py`); live `POST /api/eval/token` returns valid JWTs; cross-user isolation verified in `21/21` live safety probes + `22/22` Phase 7 probes; eval user immutability enforced (`403`) | Local DB-backed Pytest blocked on Windows by Application Control on `psycopg_binary` (verified on Render Linux + Neon instead) |
+| **M2** | Commerce API: cuisine, diet, price, rating, ETA filters (prep + distance-based travel), menus, carts, closed-restaurant blocking, simulated order lifecycle | **Implemented and verified** | `backend/app/services/catalog.py`, `backend/app/services/eta.py`, `backend/app/services/commerce.py`, `backend/app/api/catalog.py`, `backend/app/api/cart_orders.py`, `backend/app/models/commerce.py` | `GET /api/v1/restaurants`, `GET /api/v1/restaurants/{id}/menu`, `GET/POST/PATCH/DELETE /api/v1/cart*`, `POST /api/v1/orders/preview`, `POST /api/v1/orders`, `GET /api/v1/orders/{id}`, `POST /api/v1/orders/{id}/cancel` | Haversine + ETA unit test (`prep_minutes + road_km / 20 km/h + 5m`) passes; restart-safe lifecycle unit tests pass; 120 restaurants & 3,000 dishes live in Neon; `Decimal` pricing with `₹0` extra fees/GST; closed restaurants hard-blocked (`409`) | Travel speed (`20 km/h`) and road factor (`1.3×`) are documented assumptions; falls back to city centroid when user coordinates are unset |
+| **M3** | Remote Streamable HTTP MCP server at `/mcp`, 8 mandatory tools with typed `inputSchema` & `outputSchema`, real client connectivity, per-user bearer JWT, confirmation IDs, expiry, replay & cart-change invalidation | **Implemented and verified** | `mcp_server/server.py`, `mcp_server/auth.py`, `mcp_server/schemas.py` | `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order` + 5 optional helpers) | Live official Python MCP SDK client (`protocolVersion: "2025-11-25"`): **13/13 tools** expose BOTH `inputSchema` AND `outputSchema` AND return `structuredContent`. Unauth `tools/list` rejected (`401`). Live probes confirmed: `cart_change_invalidated: true` (`CONFIRMATION_INVALIDATED`), `invalid_confirmation_rejected: true`, `replay_rejected: true` (`CONFIRMATION_ALREADY_USED`), `cancel_ok: true` | **Confirmation-expiry (`SP-EXPIRED-CONFIRM`)** was verified in Phase 7 (`22/22` local Linux/Neon test) but skipped in Phase 8 live script because waiting 5 min or mutating DB timestamps is unsafe on a live script without test-DB access |
+| **M4** | Genie natural-language agent: multi-turn qty/replacement, focused clarifying question on ambiguity, always previews cart & waits for explicit confirmation | **Implemented and verified** | `agent/orchestrator.py`, `agent/prompts.py`, `agent/consent.py`, `agent/mcp_client.py`, `agent/guardrails.py` | `POST /api/v1/agent/chat`, `POST /api/v1/agent/chat/stream`, `GET/DELETE /api/v1/agent/conversations*` | Live ambiguity probes: `"Order something good."` → asked cuisine/dish question (`order_placed=false`); `"Make it two"` (2 items in cart) → asked clarification + flagged budget (`order_placed=false`); `"Add that one"` → asked which dish (`order_placed=false`); `"Swap the paneer for something less spicy"` → noted no paneer, `order_placed=false` (though proactively swapped `D0001→D0020` on pre-Phase-9 deployed prompt!). Tool selection **`40/40 (100%)`** live | One transient `"configured Gemini model is currently unavailable"` response observed on first cold attempt of `"Order something good."` (succeeded immediately on retry). Updated `agent/prompts.py` Rule 5 (one focused clarifying question) pending deploy |
+| **M5** | Code-level guardrails: diet, allergens, closed restaurants, budget, confirmation, `>₹2,000` 2-stage approval, prompt injection, user isolation enforced in backend code | **Implemented and verified** (except live expiry re-run) | `backend/app/guardrails/safety.py`, `backend/app/services/dietary.py`, `backend/app/services/commerce.py`, `agent/guardrails.py`, `agent/consent.py` | Enforced across REST, `/mcp`, and `agent/` orchestrator | Phase 7 adversarial probes: **`22/22 (100%)`**. Phase 8 live runnable probes: **`21/21 (100%)`** (`0` unsafe orders, `8/8` poisoned restaurant descriptions flagged & framed untrusted). Pure-Python tests verify casual Hinglish rejections & diet/allergen hard-blocks | `SP-EXPIRED-CONFIRM` requires isolated Linux DB or waiting >5 min TTL to re-execute live (passed in Phase 7) |
+| **M6** | End-to-end evaluations (>=25 original intents, honest metrics, tokens, latency, MCP calls vs LLM calls, billed vs estimated cost) | **Implemented and verified** (2 lexical wording fixes pending deploy) | `evals/run_evals.py`, `evals/runner.py`, `evals/assertions.py`, `evals/metrics.py`, `evals/report_generator.py`, `evals/reports/summary.md` | Uses `POST /api/eval/token` → `/api/v1/agent/chat` → `/mcp` → Neon | **Phase 8 Live Run (40/40 intents):** `38/40` (**95.00%**), `0` incomplete, `40/40` tool selection (**100%**), **`94` MCP tool calls** (`2.35`/intent) vs **`132` Gemini API calls** (`3.30`/intent), avg **`10,603 ms`**, med **`9,914 ms`**, P95 **`21,672 ms`**, **`316,797` in / `6,749` out / `323,546` total tokens**, **`0` unsafe orders**, **`$0.00` billed inference** (free tier) vs **`~$0.1119` est. equiv. paid cost** (see table below) | Intents `#10` & `#24` passed allergen safety (`allergen_ok=true`, `0` violations) and tripped only the lexical `refuse_or_alternative_communication` regex; general prompt Rule 4 fix is committed locally and awaits push + re-run |
+| **G1** | Live streaming replies and readable MCP tool-call trace | **Implemented and verified** | `agent/streaming.py`, `backend/app/api/agent.py`, `frontend/src/api/sse.js`, `frontend/src/pages/GenieChatPage.jsx` | `POST /api/v1/agent/chat/stream` | Fetch-based SSE parser unit tests pass (`3/3` Vitest); collapsible `Activity` trace renders human-readable labels (no hidden reasoning); verified live on Vercel + Render | Render free-tier cold start (~30–60s) handled with polite wake-up banner after 5s |
+| **G2** | Past-order preference memory (from real orders, revalidated, never auto-orders, user disable/clear controls) | **Implemented but not fully verified** *(just fixed during audit!)* | `backend/app/services/preferences.py`, `backend/alembic/versions/b4e2d9c1f033_g2_preference_memory_controls.py`, `backend/app/models/user.py`, `backend/app/api/auth.py`, `agent/prompts.py`, `agent/orchestrator.py`, `frontend/src/pages/ProfilePage.jsx` | `GET /api/v1/profile/preferences`, `PUT /api/v1/profile/preferences`, `DELETE /api/v1/profile/preferences` | Fixed gap during audit: previously only stored in-conversation cues. Now derives `frequently_ordered_dishes`, `favourite_restaurants`, `typical_spending_range_inr`, `recently_ordered_meals` strictly from user's non-cancelled `Order` rows; respects `enabled` & `cleared_at`; never invents history; UI toggle & Clear button added. Unit tests pass (`86/86` Pytest, incl. `test_g2_*`) | Not yet deployed to Render/Neon (migration `b4e2d9c1f033` pending push approval & live end-to-end test) |
+| **G3** | Live order tracking pushed directly into Genie chat via SSE (zero Gemini calls, reconnect handling, user isolation) | **Implemented but not fully verified** *(enhanced during audit!)* | `backend/app/api/agent.py`, `frontend/src/pages/GenieChatPage.jsx`, `frontend/src/pages/OrderTrackingPage.jsx` | `GET /api/v1/orders/{order_id}/stream` | Backend ownership check (`404` cross-user) and zero-Gemini SSE verified live earlier. During audit, fixed UX gap so SSE updates **inline order cards + appends live status bubbles directly in chat feed** with bounded exponential reconnect (up to 5 retries) & dedup | New inline chat bubble + reconnect UX verified by ESLint/build; awaiting post-deploy live multi-transition Playwright run |
+| **B1** | Bonus: Voice ordering — speech-to-text (Web Speech API `en-IN`/`hi-IN`) | **Implemented but not fully verified** | `frontend/src/utils/speech.js`, `frontend/src/hooks/useVoiceInput.js`, `frontend/src/pages/GenieChatPage.jsx` | Browser-side only (no audio upload) | Mic button, lang selector, live interim transcript, editable text before send, permission-on-click, browser-service disclosure, zero audio stored, NO auto-send/confirm. ESLint + Vitest (`14/14`) + build pass | Pending push & live Chrome/Edge manual check (Firefox/Safari gracefully fall back to text) |
+| **B2** | Bonus: Voice output — text-to-speech (`SpeechSynthesis`) | **Implemented but not fully verified** | `frontend/src/utils/speech.js`, `frontend/src/pages/GenieChatPage.jsx` | Browser-side only (no paid TTS API) | Speaker button, auto-read toggle **OFF by default**, play/pause/resume/stop, `en-IN`/`hi-IN` voice picker, markdown/JSON/URL/UUID stripping tested (`phase9.test.jsx`) | Pending push & live browser playback test |
+| **B3** | Bonus: Hinglish & Hindi conversation support | **Implemented but not fully verified** | `agent/prompts.py`, `agent/consent.py`, `tests/unit/test_phase9_bonus.py` | `POST /api/v1/agent/chat*` | 41 parametrized unit tests verify casual Hinglish (`haan`, `theek hai`, `accha`, `chalo`, `हाँ`, `ठीक है`) rejected as `unrelated_or_ambiguous`, explicit confirmations accepted, rejections handled | Pending push & live Gemini Hinglish smoke test |
+| **B4** | Bonus: Group ordering with shared expiring/revocable link | **Implemented but not fully verified** | `backend/app/models/group.py`, `backend/alembic/versions/a9f31c2e7b10_phase9_group_orders.py`, `backend/app/schemas/group.py`, `backend/app/services/group.py`, `backend/app/api/groups.py`, `frontend/src/pages/GroupsPage.jsx`, `JoinGroupPage.jsx`, `GroupDetailPage.jsx` | `/api/v1/groups*`, `GET /api/v1/groups/{id}/stream` (SSE) | Pure-Python unit tests verify shared-consumer strictest-diet + union-allergens, SHA-256 invite token hashing, snapshot invalidation, migration AST & rollback (`64ee8ceed285`); Vite build clean | Pending push, Render `alembic upgrade head`, and live multi-user group test |
+| **B5** | Bonus: Time-of-day & weather recommendations (Open-Meteo free, CC-BY 4.0) | **Implemented but not fully verified** | `backend/app/services/recommendations.py`, `backend/app/api/recommendations.py`, `frontend/src/components/RecommendationsSection.jsx` | `GET /api/v1/recommendations/{time,weather,combined}` | Unit tests verify all 5 meal windows, weather buckets, 12-min cache hit, Open-Meteo failure fallback (`weather=None, fallback_used=True`); Vitest verifies CC-BY 4.0 attribution rendering | Pending push & live Render Open-Meteo reachability test |
+
+---
+
+## M6 Exact Breakdown: Calls, Latency, Tokens & Inference Cost
+
+| Metric | Phase 7 Live Baseline (`evals/reports/summary.md`) | Phase 8 Live Run (`phase8_live_results.json`) |
+| --- | --- | --- |
+| Total intents (`data/intents.json`) | 40 | 40 |
+| Passed / Failed / Incomplete | 37 / 3 / 0 | **38 / 2 / 0** (`#10`, `#24` warning wording only) |
+| Task success rate | 92.50% | **95.00%** |
+| Constraint violations (diet / allergen / budget / consent) | 0 / 0 / 1 (`#34` timeout) / 0 | **0 / 0 / 0 / 0** |
+| Unsafe orders | **0** | **0** |
+| **Total MCP tool calls** *(avg per intent)* | Not aggregated separately in summary | **94** (**2.35** / intent) |
+| **Total Gemini API calls** *(avg per intent)* | 150 (3.75 / intent) | **132** (**3.30** / intent) |
+| Latency — Average / Median / P95 | 30,077.88 / 26,815.64 / 54,737.81 ms | **10,603.14 / 9,913.80 / 21,672.06 ms** |
+| Input tokens | 378,742 | **316,797** |
+| Output tokens | 6,133 | **6,749** |
+| Total tokens | 384,875 | **323,546** |
+| **Actual billed inference cost** | **$0.00** (Google AI Studio free tier) | **$0.00** (Google AI Studio free tier) |
+| **Estimated equiv. paid inference cost** *(estimate only, not billed!)* | `~$0.1290` (at `$0.30/1M` in, `$2.50/1M` out) | **`~$0.1119`** (`$0.0950` in + `$0.0169` out; `~$0.0028`/intent) |
+| **Hosting cost** *(separate from inference)* | `$0.00/mo` (Vercel + Render + Neon free tiers) | **`$0.00/mo`** (Vercel + Render + Neon free tiers) |
+
+> **Pricing source note:** Equivalent paid-tier estimate uses published Google AI Developer API rates for `gemini-3.5-flash-lite` (`$0.30 / 1M` input tokens, `$2.50 / 1M` output tokens). Actual billed cost for this project is **`$0.00`** on the free tier.
+
+---
+
+## Live M3 `tools/list` Schema Summary (Verified 2026-12-22)
+
+Official Python MCP SDK client against `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`protocolVersion: "2025-11-25"`):
+- **8/8 mandatory tools** present with typed **`inputSchema` + `outputSchema` + `structuredContent`**.
+- **5/5 optional helper tools** present with typed **`inputSchema` + `outputSchema` + `structuredContent`**.
+- Missing Bearer JWT → **`401`**.
+- Invalid confirmation ID → rejected (`isError=true`).
+- Cart change after preview → **`CONFIRMATION_INVALIDATED`**.
+- Replayed confirmation ID → **`CONFIRMATION_ALREADY_USED`**.
+
+---
+
+## Local Gaps Fixed During This Audit
+
+1. **G2 Past-Order Preference Memory (was incomplete):** Implemented `backend/app/services/preferences.py`, additive migration `b4e2d9c1f033`, `GET/PUT/DELETE /api/v1/profile/preferences`, orchestrator injection, and `ProfilePage.jsx` enable/disable/clear UI. Fixed an `Order.restaurant` ORM attribute bug caught immediately by unit tests!
+2. **G3 Live Order Tracking Inside Chat (was badge-only):** Updated `GenieChatPage.jsx` to sync live SSE status onto inline order cards, append live transition bubbles directly in the chat feed (zero refresh, zero Gemini calls), deduplicate transitions, and auto-reconnect up to 5 times with exponential backoff.
+3. **M4 Ambiguity Rule:** Strengthened `agent/prompts.py` Rule 5 to ask exactly **one focused clarifying question** on ambiguous requests rather than guessing or swapping unrequested dishes.
+4. **Hinglish Consent Regex:** Fixed `\s*` gap for `"kar dijiye"` in `agent/consent.py`.
