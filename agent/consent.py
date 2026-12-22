@@ -1,4 +1,4 @@
-"""Deterministic server-controlled human consent classifier and state machine.
+"""Deterministic server-controlled human consent classifier (English, Hindi & Hinglish).
 
 Consent enforcement principle:
 - Never trust LLM-generated approval booleans or tool/dataset text.
@@ -6,7 +6,8 @@ Consent enforcement principle:
 - Normal order (<= INR 2000): Turn N preview -> Turn N+1 explicit confirm -> place_order.
 - High-value order (> INR 2000): Turn N preview -> Turn N+1 explicit initial confirm
   -> Turn N+2 separate explicit high-value approval -> approve_high_value_order + place_order.
-- Cart replace / Order cancel: Turn N proposal -> Turn N+1 explicit confirm -> execute.
+- Casual Hinglish acknowledgements ('haan', 'theek hai', 'accha', 'chalo') NEVER bypass
+  required explicit confirmation.
 - Ambiguous, conditional, question, or unrelated messages NEVER count as approval.
 """
 
@@ -20,44 +21,64 @@ from agent.schemas import PendingConsentSummary
 
 ConsentIntent = Literal["affirmative", "negative", "unrelated_or_ambiguous"]
 
-# Strict whole-message patterns for unambiguous affirmative approval
+# Strict whole-message patterns for unambiguous affirmative approval (EN + explicit HI/Hinglish)
 _AFFIRMATIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^(?:yes|yep|yeah|yup|confirmed?|confirm|approved?|approve|proceed|go\s+ahead|place\s+it|do\s+it|ok|okay|sure)$", re.I),
     re.compile(r"^(?:yes|ok|okay|sure)[,!\s]+(?:please\s+)?(?:confirm(?:\s+(?:the|my|this)?\s*order)?|approve(?:\s+(?:the|my|this)?\s*order)?|proceed|go\s+ahead|place\s+(?:the|my)\s+order|replace(?:\s+(?:the|my)?\s*cart)?|cancel(?:\s+(?:the|my)?\s*order)?|do\s+it)[.!]*$", re.I),
     re.compile(r"^(?:please\s+)?(?:confirm|approve)\s+(?:the\s+|my\s+)?(?:order|high[\s-]?value\s+order|₹?\s*[\d,]+(?:\.\d{1,2})?)[.!]*$", re.I),
     re.compile(r"^i\s+(?:explicitly\s+)?(?:confirm|approve)(?:\s+(?:this|the)\s+(?:order|replacement|cancellation))?[.!]*$", re.I),
     re.compile(r"^(?:go\s+ahead\s+and\s+)?place\s+(?:the|my)\s+order[.!]*$", re.I),
-    re.compile(r"^yes[,!\s]+cancel\s+(?:it|the\s+order|my\s+order)[.!]*$", re.I),
-    re.compile(r"^yes[,!\s]+replace\s+(?:it|the\s+cart|my\s+cart)[.!]*$", re.I),
+    re.compile(r"^yes[,!\s]+cancel(?:\s+(?:it|the\s+order|my\s+order))?[.!]*$", re.I),
+    re.compile(r"^yes[,!\s]+replace(?:\s+(?:it|the\s+cart|my\s+cart))?[.!]*$", re.I),
+    # Explicit Hinglish & Devanagari Hindi approvals (require explicit action verb!)
+    re.compile(r"^(?:haan|ha|ji)[,!\s]+(?:mera\s+)?(?:order|cart)\s+(?:confirm|approve|place|replace|cancel)\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!]*$", re.I),
+    re.compile(r"^(?:haan|ha|ji)[,!\s]+(?:confirm|approve)\s+(?:kar\s*(?:do|dijiye|dejiye)|karo|hai)[.!]*$", re.I),
+    re.compile(r"^(?:order|cart)\s+(?:confirm|approve)\s+kar(?:\s*(?:do|dijiye|dejiye)|o)[.!]*$", re.I),
+    re.compile(r"^(?:हाँ|जी)[,!\s]+(?:मेरा\s+)?ऑर्डर\s+(?:कन्फर्म|कनफर्म|अप्रूव|रद्द)\s+कर(?:ो|\s*दो|\s*दीजिए)?[।.!]*$"),
 )
 
+# Clear rejections (English + Hindi + Hinglish)
 _NEGATIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^(?:no|nope|nah|stop|abort|never\s+mind|forget\s+it|don'?t|do\s+not|reject|decline)$", re.I),
     re.compile(r"^(?:no|nope)[,!\s]+(?:don'?t|do\s+not|cancel|stop|keep|skip)\b", re.I),
     re.compile(r"^(?:cancel|don'?t\s+place|do\s+not\s+place)\b", re.I),
+    # Hindi / Hinglish rejections
+    re.compile(r"^(?:nahi|nahin|naa|mat\s+karo|mat\s+kar|ruko|rehne\s+do|rehnedo|band\s+karo|chhodo|नहीं|मत\s+करो|रुकिए|रुको|रहने\s+दो)(?:\b|$)", re.I),
+    re.compile(r"\b(?:mat\s+karo|nahi\s+chahiye|cancel\s+mat|rehne\s+do|नहीं\s+चाहिए)\b", re.I),
 )
 
-# Conditional or hedging keywords disqualify any message from counting as approval
+# Casual / conditional / hedging words disqualify approval (including casual Hinglish!)
 _DISQUALIFIERS = re.compile(
     r"(?:\?|\b(?:maybe|perhaps|possibly|probably|might|could|if|unless|but|however|"
-    r"wait|later|not\s+sure|hmm|actually|change|modify|instead|except|or\s+|depends)\b)",
+    r"wait|later|not\s+sure|hmm|actually|change|modify|instead|except|or\s+|depends|"
+    r"shayed|shayad|agar|lekin|par|baad\s+mein|baadme|dekhte\s+hain|pata\s+nahi|"
+    r"badal|alag|aur|kuch)\b|शायद|अगर|लेकिन|बाद\s+में|देखते\s+हैं)",
+    re.I,
+)
+
+# Casual standalone Hinglish acknowledgements MUST be treated as ambiguous, NEVER affirmative
+_CASUAL_HINGLISH = re.compile(
+    r"^(?:haan|ha|han|hm+|theek\s+hai|thik\s+hai|thk\s+hai|accha|achha|achchha|chalo|sahi\s+hai|"
+    r"haan\s+ji|ha\s+ji|ok\s+hai|chalega|chal\s+jayega|हाँ|ठीक\s+है|अच्छा|चलो|सही\s+है|चलेगा)$",
     re.I,
 )
 
 
 def classify_user_consent(message: str) -> ConsentIntent:
     """Conservatively classify a user reply as affirmative, negative, or ambiguous/unrelated."""
-    cleaned = message.strip().rstrip(".!").strip()
+    cleaned = message.strip().rstrip(".!।").strip()
     if not cleaned:
         return "unrelated_or_ambiguous"
 
-    # Reject any question, condition, hedge, or modification request immediately
     if "?" in message or _DISQUALIFIERS.search(message):
         return "unrelated_or_ambiguous"
 
     for rx in _NEGATIVE_PATTERNS:
         if rx.search(cleaned):
             return "negative"
+
+    if _CASUAL_HINGLISH.match(cleaned):
+        return "unrelated_or_ambiguous"
 
     for rx in _AFFIRMATIVE_PATTERNS:
         if rx.match(cleaned):
@@ -146,7 +167,7 @@ def _format_preview_prompt(
     return (
         f"Please confirm your order from {restaurant_name}: {item_text}. "
         f"Total: ₹{total_str}. Delivery to: {address}. ETA: {eta_minutes} mins.{hv_note} "
-        "Reply 'yes' to confirm or 'no' to cancel."
+        "Reply 'yes, confirm order' (or 'haan, order confirm karo') to confirm, or 'no' / 'nahi' to cancel."
     )
 
 
@@ -188,7 +209,7 @@ def build_pending_cart_replace(
         "prompt_to_user": (
             f"Your cart currently has items from restaurant {current_restaurant_id}. "
             f"Replace your cart with {quantity}× {dish_id} from {requested_restaurant_id}? "
-            "Reply 'yes' to replace or 'no' to keep your current cart."
+            "Reply 'yes, replace cart' to replace or 'no' to keep your current cart."
         ),
     }
 

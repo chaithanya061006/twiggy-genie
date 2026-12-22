@@ -14,6 +14,7 @@ import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { CUISINES, CUISINE_GRADIENTS, CUISINE_TAGLINES, SUGGESTED_PROMPTS } from '../utils/constants';
 import { RestaurantCard } from '../components/RestaurantCard';
+import { RecommendationsSection } from '../components/RecommendationsSection';
 import { RestaurantCardSkeleton } from '../components/Skeletons';
 import { ErrorAlert } from '../components/ErrorAlert';
 
@@ -174,6 +175,9 @@ export function HomePage() {
           </div>
         ))}
       </section>
+
+      {/* Time-of-Day & Weather Recommendations (Open-Meteo CC-BY 4.0) */}
+      <RecommendationsSection />
 
       {/* Food category cards */}
       <section>

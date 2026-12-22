@@ -15,15 +15,33 @@ import {
   Menu,
   X,
   Radio,
+  Mic,
+  MicOff,
+  Square,
+  Volume2,
+  VolumeX,
+  Pause,
+  Play,
+  Users,
+  Sparkles as RecSparkles,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { streamSseRequest } from '../api/sse';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
+import { useVoiceInput } from '../hooks/useVoiceInput';
+import {
+  VOICE_LANGUAGES,
+  detectSpeechLang,
+  isSpeechSynthesisSupported,
+  pickPreferredVoice,
+  stripForSpeech,
+} from '../utils/speech';
 import { SUGGESTED_PROMPTS, formatINR, getOrderStatusBadgeClass } from '../utils/constants';
 import { ErrorAlert } from '../components/ErrorAlert';
 import { DishImage } from '../components/DishImage';
+import { RecommendationsSection } from '../components/RecommendationsSection';
 
 function renderSafeInline(text) {
   if (!text) return null;
@@ -107,6 +125,81 @@ export function GenieChatPage() {
   const [liveOrder, setLiveOrder] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [error, setError] = useState('');
+  const [showRecs, setShowRecs] = useState(false);
+
+  // Voice output (TTS) — auto-read is strictly OFF by default
+  const [ttsSupported] = useState(() => isSpeechSynthesisSupported());
+  const [autoRead, setAutoRead] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [speechPaused, setSpeechPaused] = useState(false);
+
+  const voice = useVoiceInput({
+    defaultLang: 'en-IN',
+    onTranscript: (chunk) => {
+      // Populate editable input box only — NEVER auto-send or auto-confirm orders
+      setInput((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
+    },
+  });
+
+  const stopSpeech = useCallback(() => {
+    if (!ttsSupported) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+    setSpeakingMsgId(null);
+    setSpeechPaused(false);
+  }, [ttsSupported]);
+
+  const speakMessage = useCallback(
+    (msgId, rawContent) => {
+      if (!ttsSupported) {
+        toast.info('Speech output is not supported in this browser.');
+        return;
+      }
+      if (speakingMsgId === msgId) {
+        stopSpeech();
+        return;
+      }
+      stopSpeech();
+      const cleaned = stripForSpeech(rawContent);
+      if (!cleaned) return;
+      const targetLang = detectSpeechLang(cleaned, voice.lang);
+      const utterance = new window.SpeechSynthesisUtterance(cleaned);
+      utterance.lang = targetLang;
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      const chosen = pickPreferredVoice(voices, targetLang);
+      if (chosen) utterance.voice = chosen;
+      utterance.onend = () => {
+        setSpeakingMsgId(null);
+        setSpeechPaused(false);
+      };
+      utterance.onerror = () => {
+        setSpeakingMsgId(null);
+        setSpeechPaused(false);
+      };
+      setSpeakingMsgId(msgId);
+      setSpeechPaused(false);
+      window.speechSynthesis.speak(utterance);
+    },
+    [ttsSupported, speakingMsgId, stopSpeech, toast, voice.lang]
+  );
+
+  const togglePauseSpeech = useCallback(() => {
+    if (!ttsSupported || !speakingMsgId) return;
+    try {
+      if (speechPaused) {
+        window.speechSynthesis.resume();
+        setSpeechPaused(false);
+      } else {
+        window.speechSynthesis.pause();
+        setSpeechPaused(true);
+      }
+    } catch {
+      stopSpeech();
+    }
+  }, [ttsSupported, speakingMsgId, speechPaused, stopSpeech]);
 
   const streamAbortRef = useRef(null);
   const orderStreamAbortRef = useRef(null);
@@ -142,6 +235,13 @@ export function GenieChatPage() {
     return () => {
       streamAbortRef.current?.abort();
       orderStreamAbortRef.current?.abort();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
     };
   }, []);
 
@@ -301,6 +401,9 @@ export function GenieChatPage() {
               setLiveOrder(payload.cards.order);
               subscribeToOrderStatus(payload.cards.order.id);
             }
+            if (autoRead && payload.reply) {
+              speakMessage(assistantMsgId, payload.reply);
+            }
           }
         },
       });
@@ -442,27 +545,71 @@ export function GenieChatPage() {
             <div>
               <h1 className="text-sm font-bold text-stone-900">Twiggy Genie Assistant</h1>
               <p className="text-[11px] text-stone-500">
-                Streaming Gemini + MCP tools · Explicit multi-turn consent
+                English, Hindi &amp; Hinglish · Voice &amp; MCP · Explicit multi-turn consent
               </p>
             </div>
           </div>
-          {liveOrder && (
-            <Link
-              to={`/orders/${liveOrder.id}/track`}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${getOrderStatusBadgeClass(
-                liveOrder.status
-              )}`}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRecs((v) => !v)}
+              className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition sm:inline-flex ${
+                showRecs
+                  ? 'border-orange-300 bg-orange-50 text-orange-700'
+                  : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+              }`}
             >
-              <Radio className="h-3 w-3 animate-pulse" />
-              {liveOrder.status}
+              <RecSparkles className="h-3 w-3" />
+              Picks
+            </button>
+            <Link
+              to="/groups"
+              className="hidden items-center gap-1 rounded-full border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:border-orange-300 hover:text-orange-700 sm:inline-flex"
+            >
+              <Users className="h-3 w-3" />
+              Group
             </Link>
-          )}
+            {ttsSupported && (
+              <label className="hidden items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-stone-600 sm:inline-flex">
+                <input
+                  type="checkbox"
+                  checked={autoRead}
+                  onChange={(e) => {
+                    setAutoRead(e.target.checked);
+                    if (!e.target.checked) stopSpeech();
+                  }}
+                />
+                Auto-read
+              </label>
+            )}
+            {liveOrder && (
+              <Link
+                to={`/orders/${liveOrder.id}/track`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${getOrderStatusBadgeClass(
+                  liveOrder.status
+                )}`}
+              >
+                <Radio className="h-3 w-3 animate-pulse" />
+                {liveOrder.status}
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* Message feed */}
         <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-4">
             <ErrorAlert message={error} />
+
+            {showRecs && (
+              <RecommendationsSection
+                compact
+                onAskGenie={(promptText) => {
+                  setInput(promptText);
+                  setShowRecs(false);
+                }}
+              />
+            )}
 
             {messages.length === 0 ? (
               <div className="py-8 text-center">
@@ -508,6 +655,48 @@ export function GenieChatPage() {
                         {msg.content ? renderSafeInline(msg.content) : msg.isStreaming ? 'Thinking…' : ''}
                         {msg.isStreaming && (
                           <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-orange-500 align-middle" />
+                        )}
+                        {!msg.isStreaming && msg.content && ttsSupported && (
+                          <div className="mt-2 flex items-center gap-1.5 border-t border-stone-100 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => speakMessage(msg.id, msg.content)}
+                              aria-label={speakingMsgId === msg.id ? 'Stop reading' : 'Read aloud'}
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-stone-500 transition hover:bg-orange-50 hover:text-orange-700"
+                            >
+                              {speakingMsgId === msg.id ? (
+                                <>
+                                  <VolumeX className="h-3.5 w-3.5" />
+                                  Stop
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                  Listen
+                                </>
+                              )}
+                            </button>
+                            {speakingMsgId === msg.id && (
+                              <button
+                                type="button"
+                                onClick={togglePauseSpeech}
+                                aria-label={speechPaused ? 'Resume speech' : 'Pause speech'}
+                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-stone-600 hover:bg-stone-100"
+                              >
+                                {speechPaused ? (
+                                  <>
+                                    <Play className="h-3.5 w-3.5" />
+                                    Resume
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pause className="h-3.5 w-3.5" />
+                                    Pause
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     ) : (
@@ -646,7 +835,7 @@ export function GenieChatPage() {
           </div>
         </div>
 
-        {/* Input bar */}
+        {/* Input bar with browser Web Speech API voice input */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -654,13 +843,102 @@ export function GenieChatPage() {
           }}
           className="border-t border-stone-200 bg-white px-4 py-3 sm:px-6"
         >
+          {(voice.isListening || voice.isProcessing || voice.error) && (
+            <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs">
+              {voice.isListening ? (
+                <span className="inline-flex items-center gap-2 font-semibold text-orange-700">
+                  <span className="h-2 w-2 animate-ping rounded-full bg-orange-600" />
+                  Listening ({voice.lang})…{' '}
+                  {voice.interimTranscript && (
+                    <em className="font-normal text-stone-600">{voice.interimTranscript}</em>
+                  )}
+                </span>
+              ) : voice.isProcessing ? (
+                <span className="font-semibold text-stone-700">Processing speech…</span>
+              ) : (
+                <span className="text-rose-700">{voice.error}</span>
+              )}
+              <div className="flex items-center gap-2">
+                {(voice.isListening || voice.isProcessing) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={voice.stopListening}
+                      className="rounded-lg bg-orange-600 px-2 py-0.5 font-semibold text-white"
+                    >
+                      Done
+                    </button>
+                    <button
+                      type="button"
+                      onClick={voice.cancelListening}
+                      className="rounded-lg border border-stone-300 bg-white px-2 py-0.5 font-semibold text-stone-700"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+                {voice.error && (
+                  <button
+                    type="button"
+                    onClick={voice.clearError}
+                    className="text-stone-500 hover:text-stone-800"
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="mx-auto flex max-w-3xl items-center gap-2">
+            {voice.supported && (
+              <select
+                value={voice.lang}
+                onChange={(e) => voice.setLang(e.target.value)}
+                disabled={voice.isListening || streaming}
+                aria-label="Voice language"
+                className="hidden h-10 rounded-xl border border-stone-300 bg-stone-50 px-2 text-xs font-semibold text-stone-700 sm:block"
+              >
+                {VOICE_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.shortLabel}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={voice.isListening ? voice.stopListening : voice.startListening}
+              aria-label={voice.isListening ? 'Stop voice input' : 'Start voice input'}
+              title={
+                voice.supported
+                  ? 'Speak your request (editable before sending)'
+                  : 'Voice input unavailable in this browser'
+              }
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
+                voice.isListening
+                  ? 'border-rose-300 bg-rose-600 text-white'
+                  : voice.supported
+                    ? 'border-stone-300 bg-stone-50 text-stone-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700'
+                    : 'border-stone-200 bg-stone-100 text-stone-400'
+              }`}
+            >
+              {voice.isListening ? (
+                <Square className="h-4 w-4" />
+              ) : voice.supported ? (
+                <Mic className="h-4 w-4" />
+              ) : (
+                <MicOff className="h-4 w-4" />
+              )}
+            </button>
+
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={streaming}
-              placeholder="Ask Twiggy Genie (e.g., Find spicy Jain food under ₹400)…"
+              placeholder="Ask in English, Hindi or Hinglish (e.g., 300 ke andar veg food batao)…"
               aria-label="Message Twiggy Genie"
               className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
             />
@@ -687,6 +965,10 @@ export function GenieChatPage() {
               </button>
             )}
           </div>
+          <p className="mx-auto mt-1.5 max-w-3xl text-[10px] text-stone-400">
+            Voice uses your browser&apos;s built-in speech service (no raw audio is stored by Twiggy
+            Genie). Recognized text stays editable and never places an order without confirmation.
+          </p>
         </form>
       </section>
     </div>

@@ -80,6 +80,22 @@ npm --prefix frontend run build
 
 ---
 
+## Phase 9 Bonus Features
+
+All four IndiaAI Open Round 2 bonus capabilities are implemented without paid APIs:
+
+1. **Voice Ordering (Speech-to-Text & Text-to-Speech):** Web Speech API (`en-IN`/`hi-IN`), editable live transcript before send, permission-on-click, zero raw audio recorded/stored, browser-service disclosure, NO auto order placement. `SpeechSynthesis` speaker button, auto-read **OFF by default**, play/pause/resume/stop, markdown/JSON/URL stripping.
+2. **Hinglish & Hindi Conversation Support:** English, Devanagari Hindi, Romanized Hindi, and mixed Hinglish; replies in user's language; never translates IDs/tokens; casual acknowledgements (`haan`, `theek hai`, `accha`, `chalo`, `हाँ`, `ठीक है`) NEVER confirm orders.
+3. **Group Ordering (`/groups`, `/groups/join`, `/groups/:groupId`):** Expiring/revocable SHA-256-hashed invite links, personal + shared-consumer union diet/allergen enforcement, cross-contact disclaimer, single-restaurant lock, optimistic `version` + row locking, host-only preview + two-stage `>₹2,000` approval, zero real payments, authenticated SSE sync (zero Gemini calls). Additive migration: `a9f31c2e7b10` (rollback: `alembic downgrade 64ee8ceed285`).
+4. **Time-of-Day & Weather Recommendations (`/api/v1/recommendations/*`):** Five local-time meal windows + **Open-Meteo** free non-commercial API (**CC-BY 4.0** attribution shown in UI, city-centroid only, 12-min cache, zero PII, graceful fallback to time-based picks on failure).
+
+### Phase 9 Local Bonus Test Results (Separate from Official 40-Intent Evals)
+- Pure-Python backend unit tests (`pytest --noconftest`): **83/83 passed** (includes **65/65** new Phase 9 tests).
+- Frontend Vitest suite: **14/14 passed** (includes 3 new Phase 9 speech/recommendations tests).
+- Frontend ESLint: **0 errors**, Vite build: **success**, `npm audit --omit=dev`: **0 vulnerabilities**, `frontend/dist` secret hits: **0**.
+
+---
+
 ## M6 Evaluation Results (Actual Measured, Live Stack)
 
 Evaluated live against `POST /api/eval/token` → `POST /api/v1/agent/chat` → `gemini-3.5-flash-lite` → Streamable HTTP `/mcp` → Neon PostgreSQL (`data/intents.json`, 40 original intents unchanged). See [docs/EVALUATION.md](docs/EVALUATION.md) and [evals/reports/summary.md](evals/reports/summary.md).

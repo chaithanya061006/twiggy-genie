@@ -11,7 +11,9 @@ from backend.app.api.auth import router as auth_router
 from backend.app.api.cart_orders import router as cart_orders_router
 from backend.app.api.catalog import router as catalog_router
 from backend.app.api.eval import router as eval_router
+from backend.app.api.groups import router as groups_router
 from backend.app.api.health import router as health_router
+from backend.app.api.recommendations import router as recommendations_router
 from backend.app.core.config import get_settings
 
 
@@ -80,6 +82,8 @@ def create_app() -> FastAPI:
     app.include_router(catalog_router, prefix="/api/v1")
     app.include_router(cart_orders_router, prefix="/api/v1")
     app.include_router(agent_router, prefix="/api/v1")
+    app.include_router(groups_router, prefix="/api/v1")
+    app.include_router(recommendations_router, prefix="/api/v1")
 
     return app
 

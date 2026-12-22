@@ -16,6 +16,6 @@ COPY agent ./agent
 COPY evals ./evals
 # Local competition dataset is omitted from public builds; production reads Neon PostgreSQL.
 
-# Default runs FastAPI backend; override start command for MCP service:
+# Default runs additive Alembic migrations then FastAPI backend; override start command for MCP service:
 #   uvicorn mcp_server.server:app --host 0.0.0.0 --port ${PORT:-8001} --workers 1 --timeout-keep-alive 75
-CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --timeout-keep-alive 75"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --timeout-keep-alive 75"]

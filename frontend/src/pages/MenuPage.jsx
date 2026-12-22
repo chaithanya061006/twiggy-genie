@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Search,
   Info,
+  Users,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -145,6 +146,13 @@ export function MenuPage() {
                   </span>
                 </div>
               </div>
+              <Link
+                to="/groups"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-4 py-2 text-xs font-bold text-orange-700 shadow-sm transition hover:bg-white"
+              >
+                <Users className="h-4 w-4" />
+                Group Order
+              </Link>
             </div>
 
             {/* Render restaurant description safely as plain text (never HTML) with trust note */}

@@ -58,14 +58,23 @@
 
 ## Production Start Commands (Single Worker for In-Memory Rate Limiter)
 
-- FastAPI Backend:
+- FastAPI Backend (applies additive Alembic migrations before serving; verify Render dashboard Docker Command if manually overridden):
   ```bash
-  uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75
+  alembic upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75
   ```
-- MCP Server:
+- MCP Server (does NOT run migrations to avoid startup race conditions):
   ```bash
   uvicorn mcp_server.server:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 75
   ```
+
+### Phase 9 Migration Rollback
+```bash
+alembic downgrade 64ee8ceed285
+```
+Additive migration `a9f31c2e7b10` creates `group_sessions`, `group_participants`, `group_cart_items`, and `group_confirmations` without altering existing tables.
+
+### Phase 9 External Weather Dependency
+Uses **Open-Meteo** free non-commercial forecast API (**CC-BY 4.0** attribution shown in UI, no API key/card, city-centroid only, 12-min cache, graceful fallback to time-of-day picks on failure).
 
 > Running `--workers 1` keeps the thread-safe sliding-window in-memory rate limiter for `/api/eval/token` accurate within a single instance. For horizontal multi-worker scaling, replace `SlidingWindowRateLimiter` with a Redis-backed limiter.
 

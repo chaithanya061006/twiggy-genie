@@ -8,6 +8,7 @@ import {
   X,
   UtensilsCrossed,
   Clock3,
+  Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { BrandLogo } from './BrandLogo';
@@ -50,6 +51,12 @@ export function Navbar() {
             <Sparkles className="h-4 w-4" />
             Genie AI
           </NavLink>
+          {isAuthenticated && (
+            <NavLink to="/groups" className={navLinkClass}>
+              <Users className="h-4 w-4" />
+              Groups
+            </NavLink>
+          )}
           {isAuthenticated && (
             <NavLink to="/orders" className={navLinkClass}>
               <Clock3 className="h-4 w-4" />
@@ -144,6 +151,10 @@ export function Navbar() {
                 <NavLink to="/cart" className={navLinkClass} onClick={() => setMobileOpen(false)}>
                   <ShoppingBag className="h-4 w-4" />
                   Cart ({itemCount})
+                </NavLink>
+                <NavLink to="/groups" className={navLinkClass} onClick={() => setMobileOpen(false)}>
+                  <Users className="h-4 w-4" />
+                  Group Orders
                 </NavLink>
                 <NavLink to="/orders" className={navLinkClass} onClick={() => setMobileOpen(false)}>
                   <Clock3 className="h-4 w-4" />
