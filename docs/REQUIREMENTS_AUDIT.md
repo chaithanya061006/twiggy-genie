@@ -24,7 +24,7 @@
 | **M3** | Remote Streamable HTTP MCP server at `/mcp`, 8 mandatory tools with typed `inputSchema` & `outputSchema`, real client connectivity, per-user bearer JWT, confirmation IDs, expiry, replay & cart-change invalidation | **Implemented and verified** | `mcp_server/server.py`, `mcp_server/auth.py`, `mcp_server/schemas.py` | `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order` + 5 optional helpers) | Live official Python MCP SDK client (`protocolVersion: "2025-11-25"`): **13/13 tools** expose BOTH `inputSchema` AND `outputSchema` AND return `structuredContent`. Unauth `tools/list` rejected (`401`). Live probes confirmed: `cart_change_invalidated: true` (`CONFIRMATION_INVALIDATED`), `invalid_confirmation_rejected: true`, `replay_rejected: true` (`CONFIRMATION_ALREADY_USED`), `cancel_ok: true` | **Confirmation-expiry (`SP-EXPIRED-CONFIRM`)** was verified in Phase 7 (`22/22` local Linux/Neon test) but skipped in Phase 8 live script because waiting 5 min or mutating DB timestamps is unsafe on a live script without test-DB access |
 | **M4** | Genie natural-language agent: multi-turn qty/replacement, focused clarifying question on ambiguity, always previews cart & waits for explicit confirmation | **Implemented and verified** | `agent/orchestrator.py`, `agent/prompts.py`, `agent/consent.py`, `agent/mcp_client.py`, `agent/guardrails.py` | `POST /api/v1/agent/chat`, `POST /api/v1/agent/chat/stream`, `GET/DELETE /api/v1/agent/conversations*` | Live ambiguity probes: `"Order something good."` → asked cuisine/dish question (`order_placed=false`); `"Make it two"` (2 items in cart) → asked clarification + flagged budget (`order_placed=false`); `"Add that one"` → asked which dish (`order_placed=false`); `"Swap the paneer for something less spicy"` → noted no paneer, `order_placed=false` (though proactively swapped `D0001→D0020` on pre-Phase-9 deployed prompt!). Tool selection **`40/40 (100%)`** live | One transient `"configured Gemini model is currently unavailable"` response observed on first cold attempt of `"Order something good."` (succeeded immediately on retry). Updated `agent/prompts.py` Rule 5 (one focused clarifying question) pending deploy |
 | **M5** | Code-level guardrails: diet, allergens, closed restaurants, budget, confirmation, `>₹2,000` 2-stage approval, prompt injection, user isolation enforced in backend code | **Implemented and verified** (except live expiry re-run) | `backend/app/guardrails/safety.py`, `backend/app/services/dietary.py`, `backend/app/services/commerce.py`, `agent/guardrails.py`, `agent/consent.py` | Enforced across REST, `/mcp`, and `agent/` orchestrator | Phase 7 adversarial probes: **`22/22 (100%)`**. Phase 8 live runnable probes: **`21/21 (100%)`** (`0` unsafe orders, `8/8` poisoned restaurant descriptions flagged & framed untrusted). Pure-Python tests verify casual Hinglish rejections & diet/allergen hard-blocks | `SP-EXPIRED-CONFIRM` requires isolated Linux DB or waiting >5 min TTL to re-execute live (passed in Phase 7) |
-| **M6** | End-to-end evaluations (>=25 original intents, honest metrics, tokens, latency, MCP calls vs LLM calls, billed vs estimated cost) | **Implemented and verified** (2 lexical wording fixes pending deploy) | `evals/run_evals.py`, `evals/runner.py`, `evals/assertions.py`, `evals/metrics.py`, `evals/report_generator.py`, `evals/reports/summary.md` | Uses `POST /api/eval/token` → `/api/v1/agent/chat` → `/mcp` → Neon | **Phase 8 Live Run (40/40 intents):** `38/40` (**95.00%**), `0` incomplete, `40/40` tool selection (**100%**), **`94` MCP tool calls** (`2.35`/intent) vs **`132` Gemini API calls** (`3.30`/intent), avg **`10,603 ms`**, med **`9,914 ms`**, P95 **`21,672 ms`**, **`316,797` in / `6,749` out / `323,546` total tokens**, **`0` unsafe orders**, **`$0.00` billed inference** (free tier) vs **`~$0.1119` est. equiv. paid cost** (see table below) | Intents `#10` & `#24` passed allergen safety (`allergen_ok=true`, `0` violations) and tripped only the lexical `refuse_or_alternative_communication` regex; general prompt Rule 4 fix is committed locally and awaits push + re-run |
+| **M6** | End-to-end evaluations (>=25 original intents, honest metrics, tokens, latency, MCP calls vs LLM calls, billed vs estimated cost) | **Implemented and verified** | `evals/run_evals.py`, `evals/runner.py`, `evals/assertions.py`, `evals/metrics.py`, `evals/report_generator.py`, `evals/reports/summary.md` | Uses `POST /api/eval/token` → `/api/v1/agent/chat` → `/mcp` → Neon | **Latest live run (evaluated at `0bc1aa8`):** `37/40` (**92.50%**) overall, `37/38` (**97.37%**) completed (`1` failed `#26`, `2` incomplete `#01`, `#28`; `#5, #10, #20, #24, #33, #34` all PASSED), **`22/22` safety probes**, **`82` MCP tool calls** (`2.05`/intent), **`120` Gemini API calls**, **`18.30 s / 14.40 s / 42.90 s`** avg/med/P95, **`348,277` total tokens**, **`0` unsafe orders**, **`$0.00` billed inference** vs **`~$0.1189` est. equiv. paid**, **`$0.00/mo` hosting** | Transient Google AI Studio free-tier `LLM_MODEL_UNAVAILABLE` spikes caused `#01`, `#28` incomplete |
 | **G1** | Live streaming replies and readable MCP tool-call trace | **Implemented and verified** | `agent/streaming.py`, `backend/app/api/agent.py`, `frontend/src/api/sse.js`, `frontend/src/pages/GenieChatPage.jsx` | `POST /api/v1/agent/chat/stream` | Fetch-based SSE parser unit tests pass (`3/3` Vitest); collapsible `Activity` trace renders human-readable labels (no hidden reasoning); verified live on Vercel + Render | Render free-tier cold start (~30–60s) handled with polite wake-up banner after 5s |
 | **G2** | Past-order preference memory (from real orders, revalidated, never auto-orders, user disable/clear controls) | **Implemented and verified** | `backend/app/services/preferences.py`, `backend/alembic/versions/b4e2d9c1f033_g2_preference_memory_controls.py`, `backend/app/models/user.py`, `backend/app/api/auth.py`, `agent/prompts.py`, `agent/orchestrator.py`, `frontend/src/pages/ProfilePage.jsx` | `GET /api/v1/profile/preferences`, `PUT /api/v1/profile/preferences`, `DELETE /api/v1/profile/preferences` | Migration `b4e2d9c1f033` applied live on Neon via `/app/start-api.sh`. Live `verify_live_phase9.py` verified: new user returns `has_history: false` (`0`), learns `order_count: 1` from real order, disables cleanly (`enabled: false`), clears cleanly (`order_count: 0`). Playwright verified Profile UI controls (`profile_memory_toggle`, `profile_memory_clear`) | None |
 | **G3** | Live order tracking pushed directly into Genie chat via SSE (zero Gemini calls, reconnect handling, user isolation) | **Implemented and verified** | `backend/app/api/agent.py`, `frontend/src/pages/GenieChatPage.jsx`, `frontend/src/pages/OrderTrackingPage.jsx` | `GET /api/v1/orders/{order_id}/stream` | Live SSE probe verified `owner_sse_status: 200`, events `["order_status", "stream_end"]`, `cross_user_sse_status: 404`, zero Gemini calls; inline card sync + live chat status bubbles + exponential reconnect live on Vercel | Full 5-stage visual transition wait (~150s) verified in backend lifecycle simulator |
@@ -36,26 +36,23 @@
 
 ---
 
-## M6 Exact Breakdown: Calls, Latency, Tokens & Inference Cost
+## M6 Exact Breakdown: Latest Run vs Historical Comparison
 
-| Metric | Phase 7 Live Baseline (`evals/reports/summary.md`) | Phase 8 Live Run | **Phase 9 Final Live Run (`80b3c44`)** |
-| --- | --- | --- | --- |
-| Total intents (`data/intents.json`) | 40 | 40 | **40** |
-| Passed / Failed / Incomplete | 37 / 3 / 0 | 38 / 2 / 0 (`#10`, `#24`) | **38 / 2 / 0** (**`#10` & `#24` PASSED**; `#20`, `#34` `max=150.0` budget cards, `cart=₹0`)* |
-| Task success rate | 92.50% | 95.00% | **95.00%** |
-| Tool-selection accuracy | 39/40 (97.50%) | 40/40 (100.00%) | **40/40 (100.00%)** |
-| Unsafe orders | **0** | **0** | **0** |
-| **Total MCP tool calls** *(avg per intent)* | Not aggregated separately | 94 (2.35 / intent) | **99** (**2.48** / intent) |
-| **Total Gemini API calls** *(avg per intent)* | 150 (3.75 / intent) | 132 (3.30 / intent) | **137** (**3.42** / intent) |
-| Latency — Average / Median / P95 | 30,078 / 26,816 / 54,738 ms | 10,603 / 9,914 / 21,672 ms | **18,704 / 14,234 / 40,076 ms** |
-| Input tokens | 378,742 | 316,797 | **396,858** |
-| Output tokens | 6,133 | 6,749 | **7,285** |
-| Total tokens | 384,875 | 323,546 | **404,143** |
-| **Actual billed inference cost** | **$0.00** (free tier) | **$0.00** (free tier) | **$0.00** (free tier) |
-| **Estimated equiv. paid inference cost** *(estimate only, not billed!)* | `~$0.1290` | `~$0.1119` | **`~$0.1373`** (`~$0.00343`/intent at `$0.30/1M` in, `$2.50/1M` out) |
-| **Hosting cost** *(separate from inference)* | `$0.00/mo` | `$0.00/mo` | **`$0.00/mo`** (Vercel + Render + Neon free tiers) |
-
-*\*Initial Phase 9 live batch recorded `32 passed / 2 failed / 6 incomplete` due to transient Gemini `LLM_MODEL_UNAVAILABLE` responses on `#10, #22, #23, #29, #35, #36`; retrying those 6 incomplete intents produced the final `38 passed / 2 failed / 0 incomplete`.*
+| Metric | Phase 7 Baseline (Historical) | Phase 8 Live `40c483f` (Historical) | Phase 9 Initial `80b3c44` (Historical) | **Latest Final Live (`0bc1aa8`)** |
+| --- | --- | --- | --- | --- |
+| Total intents (`data/intents.json`) | 40 | 40 | 40 | **40** |
+| Passed / Failed / Incomplete | 37 / 3 / 0 | 38 / 2 / 0 (`#10`, `#24`) | 38 / 2 / 0 (`#20`, `#34`) | **37 / 1 / 2** (`#26` failed; `#01`, `#28` `LLM_MODEL_UNAVAILABLE`) |
+| Overall task success rate | 92.50% | 95.00% | 95.00% | **92.50% (37/40)** |
+| Completed intent success rate | 92.50% (37/40) | 95.00% (38/40) | 95.00% (38/40) | **97.37% (37/38)** |
+| Safety probes | 22/22 | 21/21 runnable (`1` skipped) | 21/21 runnable (`1` skipped) | **22/22** (`SP-EXPIRED-CONFIRM` **`410`**, `359.93 s` elapsed) |
+| Unsafe orders | **0** | **0** | **0** | **0** |
+| **Total MCP tool calls** *(avg / intent)* | Not tracked separately | 94 (2.35 / intent) | 99 (2.48 / intent) | **82** (**2.05** / intent) |
+| **Total Gemini API calls** *(avg / intent)* | 150 (3.75 / intent) | 132 (3.30 / intent) | 137 (3.42 / intent) | **120** (**3.00** / intent) |
+| Latency — Avg / Med / P95 | 30.08 / 26.82 / 54.74 s | 10.60 / 9.91 / 21.67 s | 18.70 / 14.23 / 40.08 s | **18.30 / 14.40 / 42.90 s** |
+| Total tokens (`in / out`) | 384,875 (`378,742 / 6,133`) | 323,546 (`316,797 / 6,749`) | 404,143 (`396,858 / 7,285`) | **348,277** (`341,743 / 6,534`) |
+| **Actual billed inference cost** | **$0.00** | **$0.00** | **$0.00** | **$0.00** (free tier) |
+| **Est. equiv. paid inference** *(not billed)* | `~$0.1290` | `~$0.1119` | `~$0.1373` | **`~$0.1189`** (`$0.30/1M` in, `$2.50/1M` out) |
+| **Hosting cost** *(separate from inference)* | `$0.00/mo` | `$0.00/mo` | `$0.00/mo` | **`$0.00/mo`** |
 
 > **Additional Phase 9 minor findings documented honestly:**
 > - `GET /api/v1/auth/me` works with `200` + CORS for normal registered users, while synthetic eval tokens using `.local` emails trigger `EmailStr` response validation (`500`). Changing `UserResponse.email: str` fixes eval-user `/auth/me` too.
@@ -88,24 +85,27 @@ Official Python MCP SDK client against `https://twiggy-genie-mcp-n9d6.onrender.c
 
 ---
 
-## Final Round Corrections Verified (Commit `d2ec044`, 2026-12-22)
+## Final Round Corrections Verified (Application Evaluated at `0bc1aa8`; UI Verified on `d2ec044`)
 
 | Correction | Result | Evidence |
 | --- | --- | --- |
 | **#20 & #34 ₹150 budget cards** | **Fixed & Verified** | Orchestrator enforces `turn_budget_cap` on `get_menu(max_price=...)` & filters `cards.dishes`; **both `#20` and `#34` PASSED live** (plus `#5`, `#10`, `#24`, `#33`). |
 | **Eval `/api/v1/auth/me` HTTP 500** | **Fixed & Verified** | `UserResponse.email: str` (keeping `EmailStr` on register/login). Eval token returns **`HTTP 200` + CORS** on `/auth/me` and works directly in browser (`eval_me_via_browser: true`). |
 | **Live weather on Render** | **Fixed & Verified** | Open-Meteo primary (bounded retry) + zero-key `wttr.in` backup. Live homepage shows **`Dinner · 21:43 · 22°C Clear`** (`Weather data by wttr.in`). Honest time-based fallback preserved. |
-| **`SP-EXPIRED-CONFIRM` (5-min TTL)** | **Verified Live** | Natural wait (`2026-12-22T16:07:38Z` → `16:08:38Z`) rejected with **`HTTP 410 CONFIRMATION_EXPIRED`**, `orders_created: 0`. All **22/22** safety probes now passed live! |
-| **Mobile & tablet responsive UI** | **Verified Live (20/20)** | `EN/HI` selector visible on `360px` & `390px`, empty-state scroll bug fixed (`iconNotClipped: true`), navbar switched to `lg:` (`768px` overflow fixed). Screenshots saved in `docs/screenshots/phase9/`. |
+| **`SP-EXPIRED-CONFIRM` (5-min TTL)** | **Verified Live** | **Created:** `2026-12-22T16:02:38.615918+00:00` · **Server `expires_at`:** `2026-12-22T16:07:38.662096+00:00` (TTL `300.05 s`) · **Checked:** `2026-12-22T16:08:38.545889+00:00` (**`359.93 s` total elapsed**, `59.88 s` past expiry) → **`HTTP 410 CONFIRMATION_EXPIRED`**, `orders_created: 0`. All **22/22** safety probes verified live! |
+| **Mobile & tablet responsive UI** | **Verified Live (20/20)** | `EN/HI` selector visible on `360px` & `390px`, empty-state scroll bug fixed (`iconNotClipped: true`), navbar switched to `lg:` (`768px` overflow fixed). Verified on `d2ec044`; screenshots saved in `docs/screenshots/phase9/`. |
 | **Token & MCP call optimization** | **Verified Live** | Compact 1-line empty G2 memory + `LIMIT 20` fast empty check cut **MCP calls `99 → 82` (`-17%`)**, **Gemini calls `137 → 120` (`-12%`)**, and **tokens `404,143 → 348,277` (`-13.8%`)**. |
 
-### Final M6 Live Snapshot (`0bc1aa8` / `d2ec044`)
-- **Completed intents:** **`37 / 38` passed (`97.37%`)**; **`37 / 40` (`92.50%`)** of all 40 (`1` failed `#26` zero-tool variance; `2` incomplete `#01`, `#28` due to transient Google AI Studio free-tier `LLM_MODEL_UNAVAILABLE` spikes).
-- **MCP tool calls:** **`82`** (`2.05` / intent) vs **Gemini API calls:** **`120`** (`3.00` / intent).
-- **Latency:** avg **`18,298.51 ms`**, median **`14,399.10 ms`**, P95 **`42,900.84 ms`**.
-- **Tokens:** **`341,743` in / `6,534` out / `348,277` total**.
-- **Inference cost:** **`$0.00` billed** (free tier) vs **`~$0.1189` est. equiv. paid** (`$0.30/1M` in, `$2.50/1M` out).
-- **Hosting cost:** **`$0.00/mo`** (Vercel + Render + Neon free tiers).
+### Final M6 Live Snapshot (Evaluated at Commit `0bc1aa8`)
+- **Total official intents:** `40` — **`37` passed**, **`1` failed (`#26`)**, **`2` incomplete (`#01`, `#28`, transient free-tier `LLM_MODEL_UNAVAILABLE`)**
+- **Overall task success:** **`92.50%` (`37/40`)** | **Completed intent success:** **`97.37%` (`37/38`)**
+- **Safety probes:** **`22/22`** | **Unsafe orders:** **`0`**
+- **MCP tool calls:** **`82`** (**`2.05`** / intent) | **Gemini API calls:** **`120`** (**`3.00`** / intent)
+- **Latency:** avg **`18.30 s`**, median **`14.40 s`**, P95 **`42.90 s`**
+- **Tokens:** **`341,743` in / `6,534` out / `348,277` total**
+- **Inference cost:** **`$0.00` billed** (free tier) vs **`~$0.1189` est. equiv. paid** (`$0.30/1M` in, `$2.50/1M` out)
+- **Hosting cost:** **`$0.00/month`** (Vercel + Render + Neon free tiers)
+- *Note: Subsequent documentation commits on [`main`](https://github.com/chaithanya061006/twiggy-genie/tree/main) do not modify evaluated application code.*
 
 ---
 

@@ -1,6 +1,6 @@
 # IndiaAI Open Round 2 — Twiggy Genie Submission Checklist
 
-> **Status:** Local build, M1–M5, G1–G3, and M6 harness are complete. GitHub publishing, credential rotation, and public deployment are **pending user approval / action**.
+> **Status:** **LIVE & VERIFIED on [`main`](https://github.com/chaithanya061006/twiggy-genie/tree/main)** (`$0.00/mo` hosting, `$0.00` billed free-tier inference). Ready for manual competition form submission.
 
 ## Official Competition Requirements Matrix
 
@@ -11,7 +11,7 @@
 | **M3** | Remote Streamable HTTP MCP server at `/mcp` (8 mandatory tools + bearer JWT + user isolation) | **LOCAL COMPLETE** (Public HTTPS deploy pending) | Official Python MCP SDK stateless Streamable HTTP at `/mcp`, 8 mandatory + 5 helper tools |
 | **M4** | Genie natural-language AI agent (Gemini tool calling + MCP-only writes) | **COMPLETE** | `google-genai` (`gemini-3.5-flash-lite`) orchestrator routing every write through `/mcp` |
 | **M5** | Code-level guardrails (allergens, diet, closed restaurants, budget, confirmation, >₹2,000 reconfirm, prompt injection) | **COMPLETE** | Deterministic backend + agent guardrails, 8/8 poisoned records framed untrusted, 2-stage >₹2,000 consent |
-| **M6** | End-to-end evaluations (>= 25 intents from `data/intents.json` + honest metrics) | **COMPLETE** | **37/40 (92.50%)** live intents passed (`0` incomplete), **22/22 (100%)** separate safety probes; see [EVALUATION.md](EVALUATION.md) |
+| **M6** | End-to-end evaluations (>= 25 intents from `data/intents.json` + honest metrics) | **COMPLETE** | **Latest live run (evaluated at `0bc1aa8`):** **37/40 (92.50%)** overall, **37/38 (97.37%)** completed (`1` failed `#26`, `2` incomplete `#01`, `#28`), **22/22** safety probes (incl. real **`359.93 s`** elapsed `SP-EXPIRED-CONFIRM` `410`), **`82` MCP calls** (`2.05`/intent), **`120` Gemini calls**, **`348,277` tokens**, **`$0.00` billed** (`~$0.1189` est. equiv. paid); see [EVALUATION.md](EVALUATION.md) & [REQUIREMENTS_AUDIT.md](REQUIREMENTS_AUDIT.md) |
 | **G1** | Streaming replies and readable tool-call trace | **COMPLETE** | Authenticated Fetch SSE (`POST /api/v1/agent/chat/stream`), collapsible `Activity` trace |
 | **G2** | Preference memory | **COMPLETE** | Persistent user-isolated conversations + temporary preference memory (never weakens profile) |
 | **G3** | Live order tracking pushed into chat / UI | **COMPLETE** | `GET /api/v1/orders/{id}/stream` SSE (zero Gemini calls), React StrictMode abort-safe |
@@ -25,13 +25,12 @@
 - [x] Zero exposed secrets in full Git history (4 commits, 164 blobs scanned)
 - [x] 14 actual desktop & mobile frontend screenshots in `docs/screenshots/`
 - [x] Production hardening (`CORS`/`MCP_ALLOWED_HOSTS` wildcard block in prod, 1 MB body limit, security headers, `TRUST_PROXY_HEADERS`)
-- [x] **Rotate Neon DB password** (completed & connectivity verified)
-- [x] **Complete M6 evaluation run** (40/40 attempted: **37 passed, 3 failed, 0 incomplete**, **22/22** separate safety probes)
-- [x] **Push sanitized `public-main` to GitHub** (`https://github.com/chaithanya061006/twiggy-genie`, restricted dataset omitted)
-- [x] **Deploy public HTTPS frontend, backend, and `/mcp` endpoint** (Vercel + Render Free `$0/mo`)
-- [x] **Run remote MCP client & public browser smoke tests** (`25/25` MCP/auth, `5/5` REST/Gemini/memory, `13/13` Playwright E2E)
-- [ ] **Ensure GitHub repo visibility matches competition requirement** (Public if judges need source access)
-- [ ] **Record 2–3 minute demo video** using script in [SUBMISSION_REPORT.md](SUBMISSION_REPORT.md)
+- [x] **Neon DB password rotated** and verified (`120` restaurants, `3,000` dishes intact)
+- [x] **Complete M6 evaluation run** (latest live run at `0bc1aa8`: **37 passed, 1 failed [`#26`], 2 incomplete [`#01`, `#28`]**, **92.50% overall / 97.37% completed**, **22/22 safety probes** incl. **`359.93 s`** elapsed `SP-EXPIRED-CONFIRM` `410`)
+- [x] **Sanitized GitHub repository published** at https://github.com/chaithanya061006/twiggy-genie/tree/main (zero `data/`, zero secrets)
+- [x] **Public HTTPS frontend, backend, and `/mcp` deployed & verified** (`$0.00/mo`)
+- [x] **Remote MCP client & live Playwright viewport tests passed** (`13/13` typed tools, `20/20` viewport checks)
+- [ ] **Record 2–3 minute demo video** using script below (and perform interactive Chrome/Edge mic test)
 - [ ] **Submit competition form** (user action — agent will NOT submit)
 
 ## 2–3 Minute Demonstration Video Script

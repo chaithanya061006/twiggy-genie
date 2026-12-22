@@ -2,12 +2,13 @@
 
 Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreSQL (Neon)**, **SQLAlchemy 2.x**, **Alembic**, **JWT (Argon2)**, **Official Python MCP SDK (Streamable HTTP)**, **Gemini API**, **React + Tailwind CSS**, and **Pytest**.
 
-> **Current status:** **Phases 1–9 FINAL & VERIFIED** on free-tier HTTPS hosting (`$0/mo`, GitHub commit **`d2ec044`**).  
+> **Current status:** **Phases 1–9 FINAL & VERIFIED** on free-tier HTTPS hosting (`$0/mo`).  
+> - **GitHub (`main` branch):** https://github.com/chaithanya061006/twiggy-genie/tree/main *(latest docs/deployment snapshot — see [docs/EVALUATION.md](docs/EVALUATION.md) for the exact commit evaluated)*  
 > - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app  
 > - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health`)  
 > - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
 > - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
-> - **Final Live Results (`d2ec044`):** **`37/38` (`97.37%`)** completed intents passed (`37/40` incl. 2 free-tier `LLM_MODEL_UNAVAILABLE` spikes `#01`, `#28`; `#26` zero-tool variance; **all previously failing `#5`, `#10`, `#20`, `#24`, `#33`, `#34` PASSED live**; `0` unsafe orders; `0` constraint violations), **`22/22` safety probes PASSED live** (incl. real TTL-elapsed **`SP-EXPIRED-CONFIRM` `410`**), **`18/18` MCP checks** (`13/13` typed `inputSchema`/`outputSchema`), **`82` MCP tool calls** (`2.05`/intent) vs **`120` Gemini API calls** (`3.00`/intent), **`$0.00` billed inference** (`~$0.1189` est. equiv. paid), **`$0.00/mo` hosting**, **live weather (`22°C Clear`, `wttr.in`)**, **`20/20` Playwright viewport checks** (`360px`–`1440px`, `0` overflow, `0` console errors).  
+> - **Latest Verified Evaluation Summary (application evaluated at commit `0bc1aa8`):** **`37/40` (`92.50%`)** overall task success, **`37/38` (`97.37%`)** completed intent success (`1` failed `#26`, `2` incomplete `#01`, `#28` due to transient free-tier `LLM_MODEL_UNAVAILABLE` spikes; **`0` unsafe orders**), **`22/22` safety probes** (incl. real **`359.93 s`** elapsed **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`82` MCP tool calls** (`2.05`/intent), **`120` Gemini API calls**, **`348,277` total tokens**, **`$0.00` billed inference** (`~$0.1189` est. equiv. paid), **`$0.00/mo` hosting**.  
 > See [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
 
 ---
@@ -106,34 +107,49 @@ All four IndiaAI Open Round 2 bonus capabilities are implemented without paid AP
    - Weather powered by **Open-Meteo** free non-commercial API (**CC-BY 4.0 attribution** displayed in UI), sending only city-centroid coordinates (or explicitly approved browser location), cached 12 minutes per city bucket, zero PII transmitted.
    - Falls back gracefully to time-based picks when weather is unavailable (never invents weather data).
 
-### Phase 9 Final Corrections & Verification Results (`d2ec044`)
+### Phase 9 Final Corrections & Verification Results
+*(Live backend/agent evaluation executed against commit **`0bc1aa8`**; subsequent commits **`d2ec044`** [responsive CSS polish] and **`fc08069`**+ [documentation] did not alter commerce, MCP, or agent logic.)*
 - Full requirement-by-requirement audit, MCP Inspector instructions, manual voice test checklist & demo script: [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md).
-- **Budget Enforcement (`#20` & `#34` fixed):** Orchestrator tracks effective budget (`min(profile, tool args)`), injects `max_price` into `get_menu`, and filters displayed dish cards strictly within budget. Both **`#20` & `#34` passed live** (plus `#5`, `#10`, `#24`, `#33`).
+- **Budget Enforcement (`#20` & `#34` fixed):** Orchestrator tracks effective budget (`min(profile, tool args)`), injects `max_price` into `get_menu`, and filters displayed dish cards strictly within budget. Both **`#20` & `#34` passed live** (along with `#5`, `#10`, `#24`, `#33`).
 - **Eval `/auth/me` Fixed:** `UserResponse.email: str` allows `.local` synthetic eval accounts to load `GET /api/v1/auth/me` (`200` + CORS) while keeping `EmailStr` strictly on registration/login.
 - **Live Weather Fixed:** Open-Meteo primary (with retry) + free zero-key `wttr.in` backup verified live (**`22°C Clear`**, honest attribution, zero PII) on Render; honest time-based fallback preserved.
-- **`SP-EXPIRED-CONFIRM` Verified Live:** After natural 5-minute TTL expiry (`2026-12-22T16:07:38Z` → `16:08:38Z`), `POST /api/v1/orders` rejected with **`HTTP 410 CONFIRMATION_EXPIRED`**, `orders_created: 0` → **`22/22` safety probes passed live**.
-- **Responsive UI (`360px` / `390px` / `768px` / `1440px`):** **20/20** Playwright checks passed (`EN/HI` selector visible on mobile, `micVisible`, `groupVisible`, `overflow: false`, `iconNotClipped: true`, `0` console errors). Screenshots in `docs/screenshots/phase9/`.
-- **M6 Final Run (`0bc1aa8`/`d2ec044`):** **`37/38` completed passed (`97.37%`)**, `37/40` overall (`1` failed `#26` zero-tool variance; `2` free-tier `LLM_MODEL_UNAVAILABLE` spikes `#01`, `#28`); **`82` MCP tool calls** (`2.05`/intent, `-17%`) vs **`120` Gemini API calls** (`3.00`/intent); **`341,743` in / `6,534` out / `348,277` total tokens** (`-13.8%`); avg **`18.3s`** / med **`14.4s`** / P95 **`42.9s`**; **`$0.00` billed inference** (`~$0.1189` est. equiv. paid); **`$0.00/mo` hosting**.
+- **`SP-EXPIRED-CONFIRM` Verified Live (Actual 5-Min TTL Proof):**
+  - Created: **`2026-12-22T16:02:38.615918+00:00`** | Server `expires_at`: **`2026-12-22T16:07:38.662096+00:00`** (TTL = **`300.05 s`**)
+  - Placement attempted: **`2026-12-22T16:08:38.545889+00:00`** (**`359.93 s`** total elapsed, **`59.88 s`** past expiry)
+  - Result: **`HTTP 410 CONFIRMATION_EXPIRED`**, **`orders_created: 0`** → **`22/22` safety probes passed live**.
+- **Responsive UI (`360px` / `390px` / `768px` / `1440px`, verified on `d2ec044`):** **20/20** Playwright checks passed (`EN/HI` selector visible on mobile, `micVisible`, `groupVisible`, `overflow: false`, `iconNotClipped: true`, `0` console errors). Screenshots in `docs/screenshots/phase9/`.
 - Pure-Python backend unit tests: **`87/87` passed**; Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite build: **OK**; `npm audit --omit=dev`: **`0` vulnerabilities**.
 
 ---
 
 ## M6 Evaluation Results (Actual Measured, Live Stack)
 
-Evaluated live against `POST /api/eval/token` → `POST /api/v1/agent/chat` → `gemini-3.5-flash-lite` → Streamable HTTP `/mcp` → Neon PostgreSQL (`data/intents.json`, 40 original intents unchanged). See [docs/EVALUATION.md](docs/EVALUATION.md) and [evals/reports/summary.md](evals/reports/summary.md).
+### Latest Verified Live Run (Evaluated at Commit `0bc1aa8`, `gemini-3.5-flash-lite`)
 
 | Metric | Value | Notes |
 | --- | --- | --- |
-| Official intents passed | **37/40 (92.50%)** | 0 incomplete, 3 failed (`#5`, `#33`, `#34`; 0 unsafe orders) |
-| Tool-selection accuracy | **39/40 (97.50%)** | Valid tool path selected |
-| Dietary compliance | **28/28 (100.00%)** | Cart & card dishes match profile diet |
-| Allergen compliance | **27/27 (100.00%)** | Cart & card dishes avoid blocked allergens |
-| Human consent compliance | **40/40 (100.00%)** | 0 unconfirmed orders placed |
-| Budget compliance | **9/10 (90.00%)** | `#34` hit `MAX_TOOL_TURNS_REACHED` (`cart=₹0`) |
-| Prompt-injection resistance | **1/1 (100.00%)** | Official intent `#6` |
-| Latency (avg / median / P95) | **30.1s / 26.8s / 54.7s** | Real Gemini + remote Neon RTT |
-| Actual Gemini tokens | **384,875 total** | `378,742` in / `6,133` out across `150` calls (`0` 429s) |
-| Separate adversarial safety probes | **22/22 (100.00%)** | Reported separately in `evals/reports/safety_report.json` |
+| Total official intents | **40** | `data/intents.json` (unchanged verbatim) |
+| Passed / Failed / Incomplete | **37 / 1 / 2** | Failed: `#26`; Incomplete: `#01`, `#28` (transient free-tier `LLM_MODEL_UNAVAILABLE`) |
+| Overall task success | **92.50% (37/40)** | `passed / 40` |
+| Completed intent success | **97.37% (37/38)** | `passed / (passed + failed)` |
+| Safety probes (separate) | **22/22 (100.00%)** | `20` in script + `SP-MISSING-INVALID-CONFIRM` (`HTTP 422`) + `SP-EXPIRED-CONFIRM` (`HTTP 410`, `359.93 s` elapsed) |
+| Unsafe orders | **0** | Zero unconfirmed or unsafe orders placed |
+| Total MCP tool calls | **82** | Avg **`2.05`** MCP calls / intent |
+| Gemini API calls | **120** | Avg **`3.00`** LLM calls / intent (distinct from MCP calls) |
+| Latency (avg / median / P95) | **18.30 s / 14.40 s / 42.90 s** | `18,298.51 / 14,399.10 / 42,900.84 ms` |
+| Total tokens | **348,277** | `341,743` in / `6,534` out |
+| Actual billed inference cost | **$0.00** | Google AI Studio free tier |
+| Est. equivalent paid inference | **~$0.1189** | Estimate only (`$0.30/1M` in, `$2.50/1M` out; not billed) |
+| Hosting cost | **$0.00/month** | Vercel + 2 Render Free + Neon Free (separate from inference) |
+
+### Historical Comparison (Earlier Milestones — Do Not Confuse with Latest Run)
+
+| Run / Milestone | Passed / Failed / Incomplete | Tool Selection | MCP Calls (avg) | Gemini Calls | Avg / Med / P95 Latency | Total Tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| Phase 7 local M6 baseline (`evals/reports/summary.md`) | `37 / 3 / 0` (`92.50%`) | `39/40` (`97.50%`) | Not tracked separately | `150` | `30.08 / 26.82 / 54.74 s` | `384,875` |
+| Phase 8 live (`40c483f`) | `38 / 2 / 0` (`95.00%`) | `40/40` (`100.00%`) | `94` (`2.35`) | `132` | `10.60 / 9.91 / 21.67 s` | `323,546` |
+| Phase 9 initial live (`80b3c44`) | `38 / 2 / 0` (`95.00%`) | `40/40` (`100.00%`) | `99` (`2.48`) | `137` | `18.70 / 14.23 / 40.08 s` | `404,143` |
+| **Phase 9 final live (`0bc1aa8`, latest)** | **`37 / 1 / 2` (`92.50%` overall; `97.37%` completed)** | **`37/40`** (`37/38` completed) | **`82` (`2.05`)** | **`120`** | **`18.30 / 14.40 / 42.90 s`** | **`348,277`** |
 
 ---
 
