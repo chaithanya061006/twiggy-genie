@@ -9,7 +9,7 @@ Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreS
 > - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
 > - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
 > - **Latest Verified Evaluation Summary (application evaluated at commit `0bc1aa8`):** **`37/40` (`92.50%`)** overall task success, **`37/38` (`97.37%`)** completed intent success (`1` failed `#26`, `2` incomplete `#01`, `#28` due to transient free-tier `LLM_MODEL_UNAVAILABLE` spikes; **`0` unsafe orders**), **`22/22` safety probes** (incl. real **`359.93 s`** elapsed **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`82` MCP tool calls** (`2.05`/intent), **`120` Gemini API calls**, **`348,277` total tokens**, **`$0.00` billed inference** (`~$0.1189` est. equiv. paid), **`$0.00/mo` hosting**.  
-> See [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
+> See [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
 
 ---
 
@@ -119,6 +119,22 @@ All four IndiaAI Open Round 2 bonus capabilities are implemented without paid AP
   - Result: **`HTTP 410 CONFIRMATION_EXPIRED`**, **`orders_created: 0`** → **`22/22` safety probes passed live**.
 - **Responsive UI (`360px` / `390px` / `768px` / `1440px`, verified on `d2ec044`):** **20/20** Playwright checks passed (`EN/HI` selector visible on mobile, `micVisible`, `groupVisible`, `overflow: false`, `iconNotClipped: true`, `0` console errors). Screenshots in `docs/screenshots/phase9/`.
 - Pure-Python backend unit tests: **`87/87` passed**; Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite build: **OK**; `npm audit --omit=dev`: **`0` production vulnerabilities** *(dev-only Vitest `parse5`/`jsdom` advisory `GHSA-wp8c-jm64-5g84` unreachable in production)*.
+
+---
+
+## Day 2 Reliability & Official MCP Inspector Verification (December 23, 2026)
+
+Deployed application commit **`4663363`** adds hard pre-mutation cart budget enforcement (REST `PUT /api/v1/cart/budget`, optional `max_budget_inr` on `update_cart_item`/`replace_cart_item`, automatic agent budget injection) and a process-wide Gemini free-tier rate limiter (`12 RPM`, `200,000 TPM`, `480 RPD` Pacific Time reset with DST, max `2` retries). Full details and follow-up items live in [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md).
+
+### Official MCP Inspector v2.20.0 Verification (`https://twiggy-genie-mcp-n9d6.onrender.com/mcp`, **0 Gemini Calls**)
+- **Manual (MCP Inspector v2.20.0):** Authenticated Streamable HTTP connection succeeded; all **13 MCP tools** discovered; restaurant search returned **2 eligible restaurants**; menu retrieval returned **15 eligible vegetarian dishes under ₹400**; added 1× Masala Dosa (`D2101`, **₹272**) under **₹400** budget; increasing quantity to `2` without resupplying budget was rejected (`₹544 > ₹400`) with quantity, cart total, version, and updated timestamp unchanged; preview generated a **300-second** confirmation; simulated order placement succeeded; tracking verified **`PLACED` → `ACCEPTED`**; late cancellation during **`PREPARING`** returned **`ORDER_NOT_CANCELLABLE`**.
+- **Developer-confirmed:** A second simulated order was successfully cancelled early.
+- **Screenshots:** No sanitized MCP Inspector screenshots are currently stored in the repo *(tokens are never screenshotted or committed)*.
+
+### Automated Verification Summary (2026-12-23)
+- **Local:** `112/112` pure-Python unit tests (`--noconftest`), `14/14` Vitest, clean ESLint, `vite build` OK *(DB-backed local Pytest remains blocked by Windows Application Control on `psycopg_binary`)*.
+- **Live (commit `4663363`):** `26/26` non-Gemini REST/MCP/concurrency/isolation/invalidation checks; **`5/5`** minimal live Gemini regression assertions (**4 conversational turns** + **1 quota-cap assertion** `_total_llm_calls_reported`: `14 <= 20`). *Follow-up noted:* Turn 4 issued an unnecessary `clear_cart` sequence before reaching the safe target cart (`qty=2`, `₹544.00`).
+- **Full 40-intent eval:** Not re-run on Dec 23 to preserve free-tier quota (latest full eval remains `0bc1aa8` below).
 
 ---
 

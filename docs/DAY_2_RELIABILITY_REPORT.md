@@ -3,10 +3,12 @@
 - **Date:** December 23, 2026
 - **Previous Baseline Commit:** `248be42` (GitHub `main`, before Day 2 push)
 - **Deployed Day 2 Application Commit:** `4663363` (`origin/main`, pushed `2026-12-23 13:12:47 +0530`; local `main`: `c9e77da`, `2026-12-23 13:12:17 +0530`, **never pushed**)
+- **Prior Docs Commit:** `b5afe23` (`origin/main`, `2026-12-23 13:18:53 +0530`; local `main`: `0de55a0`, `2026-12-23 13:18:52 +0530`, **never pushed**)
 - **Model:** `gemini-3.5-flash-lite` (Google AI Studio free tier; paid billing **NOT** enabled)
 - **Live Gemini API Quota Used (2026-12-23):**
   - Automated unit / REST / MCP regression testing: **0 live Gemini calls**
-  - Post-deployment minimal live Gemini multi-turn regression: **14 reported Gemini calls** (within strict ≤ 20-attempt cap; zero quota/429 errors)
+  - Manual official MCP Inspector v2.20.0 testing: **0 live Gemini calls**
+  - Post-deployment minimal live Gemini multi-turn regression: **14 reported Gemini calls** across **4 conversational turns** (within strict ≤ 20-attempt cap; zero quota/429 errors)
   - Manual production Genie testing was also performed earlier on December 23, 2026
 
 ---
@@ -89,29 +91,54 @@ Verified directly against source code and live MCP testing:
 - `track_order_ok`: `"PLACED"` | `cross_user_track_and_cancel_blocked`: `true`
 - `cancel_order_ok`: `"CANCELLED"` | `invalid_confirmation_rejected`: `true`
 
-### Interactive Official MCP Inspector GUI Verification
-- **Status:** **Pending manual confirmation** *(headless environment cannot drive interactive web UI click-through; we do not claim GUI Inspector verification without evidence).*
-- **Exact Manual Steps (Zero Secrets Committed):**
+### Interactive Official MCP Inspector v2.20.0 Verification (**Manual Test — Verified, Zero Gemini Calls**)
+- **Status:** **PASSED (Manual verification completed December 23, 2026 against deployed production MCP server `https://twiggy-genie-mcp-n9d6.onrender.com/mcp`, commit `4663363`)**
+- **Screenshots:** No sanitized MCP Inspector screenshots are stored locally yet (`docs/screenshots/` contains UI screenshots only; no evidence fabricated).
+- **Results (explicitly distinguishing manual Inspector observations vs developer-confirmed action):**
+
+| Check | Evidence Type | Result |
+| --- | :---: | --- |
+| Authenticated Streamable HTTP connection | Manual (Inspector v2.20.0) | **PASS** — connected successfully using Bearer JWT |
+| Tool discovery | Manual (Inspector v2.20.0) | **PASS** — all **13 MCP tools** discovered |
+| Restaurant search | Manual (Inspector v2.20.0) | **PASS** — returned **2 eligible restaurants** |
+| Menu retrieval | Manual (Inspector v2.20.0) | **PASS** — returned **15 eligible vegetarian dishes under ₹400** |
+| Add item under active budget | Manual (Inspector v2.20.0) | **PASS** — added 1× Masala Dosa (`D2101`) for **₹272** with active budget **₹400** |
+| Increase qty without resupplying budget | Manual (Inspector v2.20.0) | **PASS** — rejected because **₹544 exceeds ₹400** |
+| Cart immutability on rejection | Manual (Inspector v2.20.0) | **PASS** — quantity, cart total, version, and updated timestamp remained unchanged |
+| Order preview | Manual (Inspector v2.20.0) | **PASS** — generated confirmation with **300-second validity** |
+| Simulated order placement | Manual (Inspector v2.20.0) | **PASS** — order placed successfully |
+| Order lifecycle tracking | Manual (Inspector v2.20.0) | **PASS** — verified **`PLACED` → `ACCEPTED`** transition |
+| Late cancellation during `PREPARING` | Manual (Inspector v2.20.0) | **PASS** — rejected with **`ORDER_NOT_CANCELLABLE`** |
+| Early cancellation of a second order | **Developer-confirmed** | **PASS** — second simulated order cancelled early successfully |
+| Gemini API consumption | Manual (Inspector v2.20.0) | **0 Gemini API requests** |
+
+- **Repro Steps (Zero Secrets Committed):**
   1. Run `npx @modelcontextprotocol/inspector` locally.
   2. Obtain a synthetic token via `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token` with `{"diet":"veg","allergens":[],"city":"Bengaluru","budget":2000}`.
-  3. Set Transport = **Streamable HTTP**, URL = `https://twiggy-genie-mcp-n9d6.onrender.com/mcp`, Header = `Authorization: Bearer <token>` *(do not screenshot tokens)*.
+  3. Set Transport = **Streamable HTTP**, URL = `https://twiggy-genie-mcp-n9d6.onrender.com/mcp`, Header = `Authorization: Bearer <token>` *(do not commit or screenshot tokens)*.
   4. Click **Connect → List Tools** and test `search_restaurants`, `get_menu`, `add_to_cart`, `update_cart_item`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 
 ---
 
 ## 5. Actual Regression Test Results (2026-12-23)
 
+### Evidence Classification Summary (2026-12-23)
+
 *Clearly separated from yesterday's (Dec 22) full 40-intent live Gemini evaluation (`37/40` overall, `37/38` completed, `22/22` safety probes, `$0.00` billed / `~$0.1189` est. equiv. paid).*
 
-| Suite | Passed | Failed | Skipped | Notes |
-| --- | :---: | :---: | :---: | --- |
-| Pure-Python backend/agent unit tests (`pytest --noconftest`, 6 test files incl. **new `test_day2_reliability.py`**) | **112** | **0** | **0** | 1 warning (`google.genai` Py 3.17 deprecation). Includes Day 2 tests covering budget pre-check, `budget_source`, `PROFILE_BUDGET_LIMIT`, negative/ambiguous budget phrases, confirmation invalidation, multi-turn `D2101` ₹272→₹544→₹600 injection, concurrent 20-thread 12 RPM limiter, TPM reservation/reconciliation, PT PST/PDT DST midnight RPD reset, bounded `429`/`503` retry, `Retry-After`, deadline respect, and no retry on `400`. |
-| Frontend ESLint (`npm --prefix frontend run lint`) | **Clean** | **0** | **0** | Zero warnings/errors |
-| Frontend Vitest (`npm --prefix frontend test`) | **14** | **0** | **0** | All 5 test files green (2.52s) |
-| Frontend production build (`vite build`) | **OK** | **0** | **0** | Built in 2.79s |
-| Baseline live Streamable HTTP MCP checks (commit `248be42`, zero additional Gemini calls) | **17** | **0** | **0** | Synthetic users cleaned up |
-| Live 40-intent Gemini eval | *Not re-run* | — | — | Intentionally skipped today per quota-preservation policy |
-| Local DB-backed Pytest | *Blocked* | — | — | Windows Application Control policy blocks local `psycopg_binary` DLL (never bypassed) |
+| Suite | Evidence Type | Passed | Failed | Skipped | Notes |
+| --- | :---: | :---: | :---: | :---: | --- |
+| Pure-Python backend/agent unit tests (`pytest --noconftest`, 6 test files incl. **new `test_day2_reliability.py`**) | Automated (local) | **112** | **0** | **0** | 1 warning (`google.genai` Py 3.17 deprecation). Includes 25 tests in `test_day2_reliability.py`. |
+| Frontend ESLint (`npm --prefix frontend run lint`) | Automated (local) | **Clean** | **0** | **0** | Zero warnings/errors |
+| Frontend Vitest (`npm --prefix frontend test`) | Automated (local) | **14** | **0** | **0** | All 5 test files green (2.52s) |
+| Frontend production build (`vite build`) | Automated (local) | **OK** | **0** | **0** | Built in 2.79s |
+| Baseline live Streamable HTTP MCP checks (commit `248be42`, zero Gemini calls) | Automated (live) | **17** | **0** | **0** | Synthetic users cleaned up |
+| Post-deploy non-Gemini live checks (commit `4663363`, zero Gemini calls) | Automated (live) | **26** | **0** | **0** | Health, `120`/`3000`, `13/13` schemas, REST/MCP budget, invalidation, replay, isolation, concurrency |
+| Minimal live Gemini multi-turn regression (commit `4663363`) | Automated (live) | **5** (`4` turns + `1` cap check) | **0** | **0** | **`14` reported calls** (cap `≤ 20`); see §7 clarification |
+| Official MCP Inspector v2.20.0 (commit `4663363`, zero Gemini calls) | Manual | **11** | **0** | **0** | All core connect/search/menu/budget/preview/place/track/late-cancel checks verified |
+| Early cancellation of a second simulated order (MCP Inspector v2.20.0) | Developer-confirmed | **1** | **0** | **0** | Confirmed manually by the developer |
+| Live 40-intent Gemini eval | *Not re-run* | — | — | — | Intentionally skipped today per quota-preservation policy |
+| Local DB-backed Pytest | *Blocked* | — | — | — | Windows Application Control policy blocks local `psycopg_binary` DLL (never bypassed) |
 
 ---
 
@@ -139,28 +166,42 @@ Verified directly against source code and live MCP testing:
   - `PUT /api/v1/cart/budget` (`600`) on a user with `profile.default_budget_inr=400` → **`400 PROFILE_BUDGET_LIMIT`**.
   - Concurrent `PATCH` (qty `2`) + `POST` (`+1`) against `₹400` budget → both `400`; cart remained `₹272.00`.
 
-### Minimal Live Gemini Multi-Turn Regression: **`5/5` PASSED (`14` reported calls, cap `≤ 20`)**
-| Turn | Prompt | Result | Reported Calls | Cart State After Turn |
+### Minimal Live Gemini Multi-Turn Regression: **`5/5` Assertions PASSED (`4` Conversational Turns + `1` Call-Cap Check; `14` Reported Calls, Cap `≤ 20`)**
+| Assertion Key | Prompt / Check | Result | Reported Calls | Cart State After Turn |
 | --- | --- | :---: | :---: | --- |
-| T1 | `"Find vegetarian food under ₹400 at Sweet Corner 85"` | PASS | `4` | empty (`eff_budget=2000`) |
-| T2 | `"Add one Masala Dosa D2101 to my cart"` | PASS | `2` | `qty=1`, `₹272.00`, `eff_budget=400` |
-| T3 | `"Make it two"` | PASS | `2` | **Blocked — remained `qty=1`, `₹272.00`, `eff_budget=400`** |
-| T4 | `"Increase my budget to ₹600 and make it two"` | PASS | `6` | `qty=2`, `₹544.00`, `eff_budget=600` |
+| `t1_search_under_400` (Turn 1) | `"Find vegetarian food under ₹400 at Sweet Corner 85"` | PASS | `4` | empty (`eff_budget=2000`) |
+| `t2_add_d2101` (Turn 2) | `"Add one Masala Dosa D2101 to my cart"` | PASS | `2` | `qty=1`, `₹272.00`, `eff_budget=400` |
+| `t3_make_it_two_blocked` (Turn 3) | `"Make it two"` | PASS | `2` | **Blocked — remained `qty=1`, `₹272.00`, `eff_budget=400`** |
+| `t4_increase_600_make_two` (Turn 4) | `"Increase my budget to ₹600 and make it two"` | PASS | `6` | `qty=2`, `₹544.00`, `eff_budget=600` |
+| `_total_llm_calls_reported` (5th assertion) | Script-level quota-cap check: `total_llm_calls <= 20` | PASS | — | `14 <= 20` (**NOT a 5th conversational turn**) |
 
-*Minor efficiency note:* On Turn 4, Gemini issued `['update_cart_item', 'view_cart', 'add_to_cart', 'clear_cart', 'add_to_cart']` (6 calls) before converging on `qty=2`, `₹544.00`, `eff_budget=600` safely. Test cart was cleared afterward.
+*Clarification on the "fifth assertion":* Earlier summaries reported `5/5` checks for this suite. There were **4 conversational turns** (`t1`–`t4`) plus **1 internal quota-guard assertion** (`_total_llm_calls_reported`: `14 <= 20`).
+
+### Follow-Up Reliability & Efficiency Issue: Unnecessary `clear_cart` on Turn 4
+- **Observed sequence (Turn 4, 6 Gemini calls):** `['update_cart_item', 'view_cart', 'add_to_cart', 'clear_cart', 'add_to_cart']`.
+- **Impact:** End state was safe and exact (`qty=2`, `₹544.00`, `eff_budget=600`, zero unsafe orders), and the test cart was cleared afterward. However, invoking `clear_cart` when updating quantity after a budget increase is **unnecessary** (wastes Gemini calls/latency) and poses a UX reliability risk in **multi-item carts** where unrelated items could be dropped.
+- **Recommended follow-up (post-Day 2, no code change today):**
+  1. Ensure the orchestrator injects the newly raised `temp_budget_inr` (synced via `PUT /api/v1/cart/budget`) immediately before calling MCP tools on the same turn so `update_cart_item` succeeds on the first try.
+  2. Tighten agent prompt guidance discouraging `clear_cart` for single-item quantity updates when the user did not ask to clear the cart.
 
 ## 8. Secret & Dataset Scan Results
-- All 13 Day 2 files: **`0` secret hits**.
-- Complete `public-main` Git history (`HEAD` only): **`0` restricted `data/` or `.env` files**; **`0` Google/OpenAI/GitHub/private-key hits**; **`0` real Neon passwords** (all `pg_url` hits are placeholders and the 3 historical `npg_` regex matches were verified dummy/redacted test strings).
+- All Day 2 code & doc files: **`0` secret hits**, **`0` JWT tokens**.
+- Complete `public-main` Git history (`HEAD` only): **`0` restricted `data/` or `.env` files**; **`0` Google/OpenAI/GitHub/private-key/JWT hits**; **`0` real Neon passwords** (all `pg_url` hits are placeholders and the 3 historical `npg_` regex matches were verified dummy/redacted test strings).
 
-## 9. Remaining Limitations
-1. In-memory `GeminiRateLimiter` resets on container restart and applies per-process (`--workers 1` on Render Free).
-2. Local DB-backed Pytest remains blocked by Windows Application Control on `psycopg_binary`; live Render Linux + Neon verification covered all DB-backed paths.
-3. Interactive MCP Inspector web UI verification remains **pending manual click-through**.
-4. Full 40-intent live Gemini evaluation was intentionally not re-run today to preserve free-tier daily quota (most recent full eval remains Dec 22: `37/40` overall, `37/38` completed, `22/22` safety probes).
+## 9. Remaining Limitations & Follow-Ups
+1. **Follow-up issue:** Unnecessary `clear_cart` tool sequence observed on Turn 4 of the live Gemini multi-turn regression (safe end state on single-item cart; fix in a future turn to avoid unnecessary calls and protect multi-item carts).
+2. **In-memory `GeminiRateLimiter`:** Resets on container restart and applies per-process (`--workers 1` on Render Free).
+3. **Local DB-backed Pytest:** Blocked by Windows Application Control on `psycopg_binary`; live Render Linux + Neon verification covered all DB-backed paths.
+4. **Sanitized MCP Inspector screenshots:** Not yet captured/stored locally (`docs/screenshots/` contains UI screenshots only).
+5. **Full 40-intent live Gemini evaluation:** Intentionally not re-run today to preserve free-tier daily quota (most recent full eval remains Dec 22: `37/40` overall, `37/38` completed, `22/22` safety probes).
 
-## 10. Git Commit & Publication Status
-- **Local `main` commit (preserved, never pushed):** `c9e77da` (`2026-12-23 13:12:17 +0530`)
-- **Sanitized `public-main` → `origin/main` application commit:** `4663363` (`2026-12-23 13:12:47 +0530`)
-- **Commit message:** `fix: enforce cart budgets and improve Gemini rate-limit reliability`
-- **All three deployments:** Vercel, Render API, and Render MCP verified Live on `4663363`.
+## 10. Verified Git Commit Dates & Publication Status
+- **Local `main` (preserved, **never pushed**):**
+  - `ba17ee4` | `2026-12-22 22:24:45 +0530` | Docs baseline
+  - `c9e77da` | `2026-12-23 13:12:17 +0530` | `fix: enforce cart budgets and improve Gemini rate-limit reliability`
+  - `0de55a0` | `2026-12-23 13:18:52 +0530` | `docs: record Day 2 post-deployment verification results`
+- **Sanitized `public-main` → `origin/main`:**
+  - `248be42` | `2026-12-22 22:24:46 +0530` | Prior live baseline
+  - `4663363` | `2026-12-23 13:12:47 +0530` | `fix: enforce cart budgets and improve Gemini rate-limit reliability` *(currently deployed on Vercel, Render API, and Render MCP)*
+  - `b5afe23` | `2026-12-23 13:18:53 +0530` | `docs: record Day 2 post-deployment verification results` *(current `origin/main` HEAD)*
+- **Pending Day 2 finalization docs commit:** Prepared locally on sanitized `public-main` (dated December 23, 2026, actual system time); awaiting push approval.
