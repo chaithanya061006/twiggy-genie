@@ -1,9 +1,13 @@
 # Twiggy Genie — Day 2 Reliability & MCP Verification Report
 
 - **Date:** December 23, 2026
-- **Live Baseline Commit:** `248be42` (GitHub `main`, before Day 2 push)
+- **Previous Baseline Commit:** `248be42` (GitHub `main`, before Day 2 push)
+- **Deployed Day 2 Application Commit:** `4663363` (`origin/main`, pushed `2026-12-23 13:12:47 +0530`; local `main`: `c9e77da`, `2026-12-23 13:12:17 +0530`, **never pushed**)
 - **Model:** `gemini-3.5-flash-lite` (Google AI Studio free tier; paid billing **NOT** enabled)
-- **Automated Regression Gemini Quota:** **Zero additional live Gemini calls during automated regression testing** *(manual production Genie testing was performed earlier on December 23, 2026)*
+- **Live Gemini API Quota Used (2026-12-23):**
+  - Automated unit / REST / MCP regression testing: **0 live Gemini calls**
+  - Post-deployment minimal live Gemini multi-turn regression: **14 reported Gemini calls** (within strict ≤ 20-attempt cap; zero quota/429 errors)
+  - Manual production Genie testing was also performed earlier on December 23, 2026
 
 ---
 
@@ -115,13 +119,48 @@ Verified directly against source code and live MCP testing:
 - **New:** `agent/rate_limiter.py`, `tests/unit/test_day2_reliability.py`, `docs/DAY_2_RELIABILITY_REPORT.md`
 - **Modified:** `backend/app/core/config.py`, `agent/config.py`, `.env.example`, `backend/app/schemas/commerce.py`, `backend/app/services/commerce.py`, `backend/app/api/cart_orders.py`, `mcp_server/server.py`, `agent/orchestrator.py`, `agent/prompts.py`, `frontend/src/context/CartContext.jsx`
 
-## 7. Remaining Limitations
-1. In-memory `GeminiRateLimiter` resets on container restart and applies per-process (`--workers 1` on Render Free).
-2. Local DB-backed Pytest remains blocked by Windows Application Control on `psycopg_binary`; live Render Linux + Neon verification runs after approved deployment.
-3. Interactive MCP Inspector web UI verification awaits manual click-through.
-4. Day 2 fixes are **ready locally and NOT yet pushed or deployed** to GitHub / Render / Vercel.
+## 7. Post-Deployment Verification Results (`4663363`, 2026-12-23)
 
-## 8. Git Commit & Publication Status
-- **Target branch:** sanitized `public-main` → `main` *(original local `main` is never pushed)*
+### Live Non-Gemini Verification Suite: **`26/26` PASSED**
+- **Services:** Vercel (`200`), Render API `/health` (`200`, `database: "connected"`, `restaurants_seeded: 120`, `dishes_seeded: 3000`), Render MCP `/health` (`200`), OpenAPI exposes `PUT /api/v1/cart/budget`.
+- **MCP Streamable HTTP (`official-mcp-python-sdk`, `protocolVersion: "2025-11-25"`):**
+  - `13/13` tools discoverable with typed `inputSchema` & `outputSchema`.
+  - `max_budget_inr` live in `inputSchema` on both `update_cart_item` and `replace_cart_item`.
+  - `add_to_cart("D2101", 1, max_budget_inr=400)` → `₹272.00`, `effective_budget_inr=400`.
+  - `update_cart_item("D2101", 2, max_budget_inr=400)` → **blocked (`BUDGET_EXCEEDED`)**; cart remained `qty=1`, `₹272.00`.
+- **REST Budget, Confirmation, Concurrency & Isolation:**
+  - `POST /api/v1/cart/items` (`D2101`, qty `1`, `max_budget_inr=400`) → `201`, `₹272.00`, `effective_budget_inr=400`.
+  - `PATCH /api/v1/cart/items/D2101` (qty `2`) → `400 BUDGET_EXCEEDED` (`budget_source="cart"`, `cart_modified=false`); cart stayed `qty=1`, `₹272.00`.
+  - `POST /api/v1/orders/preview` → `200`, generated confirmation token.
+  - `PUT /api/v1/cart/budget` (`600`) → `200`, `effective_budget_inr=600`.
+  - Placing with old confirmation → **`409 CONFIRMATION_INVALIDATED`**.
+  - `PATCH /api/v1/cart/items/D2101` (qty `2`) → `200`, `₹544.00`, `effective_budget_inr=600`.
+  - Preview & place order → `201 PLACED`; replay → `409 CONFIRMATION_ALREADY_USED`; cross-user track/cancel → `404`/`404`; synthetic test order cancelled cleanly (`200`).
+  - `PUT /api/v1/cart/budget` (`600`) on a user with `profile.default_budget_inr=400` → **`400 PROFILE_BUDGET_LIMIT`**.
+  - Concurrent `PATCH` (qty `2`) + `POST` (`+1`) against `₹400` budget → both `400`; cart remained `₹272.00`.
+
+### Minimal Live Gemini Multi-Turn Regression: **`5/5` PASSED (`14` reported calls, cap `≤ 20`)**
+| Turn | Prompt | Result | Reported Calls | Cart State After Turn |
+| --- | --- | :---: | :---: | --- |
+| T1 | `"Find vegetarian food under ₹400 at Sweet Corner 85"` | PASS | `4` | empty (`eff_budget=2000`) |
+| T2 | `"Add one Masala Dosa D2101 to my cart"` | PASS | `2` | `qty=1`, `₹272.00`, `eff_budget=400` |
+| T3 | `"Make it two"` | PASS | `2` | **Blocked — remained `qty=1`, `₹272.00`, `eff_budget=400`** |
+| T4 | `"Increase my budget to ₹600 and make it two"` | PASS | `6` | `qty=2`, `₹544.00`, `eff_budget=600` |
+
+*Minor efficiency note:* On Turn 4, Gemini issued `['update_cart_item', 'view_cart', 'add_to_cart', 'clear_cart', 'add_to_cart']` (6 calls) before converging on `qty=2`, `₹544.00`, `eff_budget=600` safely. Test cart was cleared afterward.
+
+## 8. Secret & Dataset Scan Results
+- All 13 Day 2 files: **`0` secret hits**.
+- Complete `public-main` Git history (`HEAD` only): **`0` restricted `data/` or `.env` files**; **`0` Google/OpenAI/GitHub/private-key hits**; **`0` real Neon passwords** (all `pg_url` hits are placeholders and the 3 historical `npg_` regex matches were verified dummy/redacted test strings).
+
+## 9. Remaining Limitations
+1. In-memory `GeminiRateLimiter` resets on container restart and applies per-process (`--workers 1` on Render Free).
+2. Local DB-backed Pytest remains blocked by Windows Application Control on `psycopg_binary`; live Render Linux + Neon verification covered all DB-backed paths.
+3. Interactive MCP Inspector web UI verification remains **pending manual click-through**.
+4. Full 40-intent live Gemini evaluation was intentionally not re-run today to preserve free-tier daily quota (most recent full eval remains Dec 22: `37/40` overall, `37/38` completed, `22/22` safety probes).
+
+## 10. Git Commit & Publication Status
+- **Local `main` commit (preserved, never pushed):** `c9e77da` (`2026-12-23 13:12:17 +0530`)
+- **Sanitized `public-main` → `origin/main` application commit:** `4663363` (`2026-12-23 13:12:47 +0530`)
 - **Commit message:** `fix: enforce cart budgets and improve Gemini rate-limit reliability`
-- **Status:** Preparing approved commit, push, and post-deployment verification.
+- **All three deployments:** Vercel, Render API, and Render MCP verified Live on `4663363`.
