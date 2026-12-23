@@ -19,16 +19,25 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 from sqlalchemy.orm import Session
 
 from agent.config import AgentConfig, get_agent_config
+from agent.rate_limiter import (
+    GeminiQuotaError,
+    GeminiRateLimiter,
+    call_gemini_with_rate_limit_and_retry,
+    estimate_prompt_tokens,
+    get_gemini_rate_limiter,
+)
 from agent.consent import (
     build_pending_cancel_order,
     build_pending_cart_replace,
@@ -87,15 +96,25 @@ def _unwrap_exception(exc: BaseException) -> BaseException:
 
 def _classify_gemini_error(exc: Exception) -> tuple[str, str]:
     root = _unwrap_exception(exc)
+    if isinstance(root, GeminiQuotaError):
+        return root.code, str(root)
     msg = str(root).lower()
     if isinstance(root, asyncio.TimeoutError) or "timeout" in msg:
-        return "LLM_TIMEOUT", "The AI assistant timed out. Please try again in a moment."
+        return (
+            "LLM_TIMEOUT",
+            "The AI assistant timed out. You can still browse menus, update your cart, and place orders directly.",
+        )
     if "429" in msg or "quota" in msg or "resource_exhausted" in msg or "rate" in msg:
         return (
             "LLM_RATE_LIMITED",
-            "The AI service is temporarily rate-limited or out of quota. Please wait and retry.",
+            "The AI service is temporarily rate-limited or out of quota. Please wait and retry, or use the menu & cart directly.",
         )
-    if "404" in msg or "not found" in msg or ("model" in msg and "unavailable" in msg):
+    if "503" in msg or "unavailable" in msg or "overloaded" in msg:
+        return (
+            "LLM_MODEL_UNAVAILABLE",
+            "The AI assistant is temporarily unavailable. Please try again shortly, or use the menu & cart directly.",
+        )
+    if "404" in msg or "not found" in msg:
         return (
             "LLM_MODEL_UNAVAILABLE",
             "The configured Gemini model is currently unavailable.",
@@ -106,6 +125,38 @@ def _classify_gemini_error(exc: Exception) -> tuple[str, str]:
             "The AI service returned an error. Please try again shortly.",
         )
     return "AGENT_ERROR", "I hit an unexpected issue while handling that request. Please try again."
+
+
+_EXPLICIT_BUDGET_INCREASE_RE = re.compile(
+    r"(?:\b(?:increase|raise|bump|update|change|set|make|allow|extend)\b.{0,28}?\bbudget\b[^0-9]{0,18}?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b)"
+    r"|(?:\bbudget\b[^0-9]{0,18}?(?:to|at|=|:)?\s*(?:₹|rs\.?|inr)?\s*(\d{2,6})\b\s*(?:kar\s*do|karo|rakh\s*do|rupees|rs\.?|inr)?)",
+    re.I,
+)
+
+
+_BUDGET_DISQUALIFIERS_RE = re.compile(
+    r"(?:\?|\b(?:do\s+not|don'?t|never|no|not|cannot|can'?t|won'?t|wouldn'?t|shouldn'?t|"
+    r"could|would|should|can\s+i|may\s+i|what\s+if|suppose|if\s+my|if\s+the|maybe|perhaps|"
+    r"might|possibly|was|were|nahi|nahin|mat|agar|shayad|shayed)\b)",
+    re.I,
+)
+
+
+def parse_explicit_budget_update(message: str) -> int | None:
+    """Detect an unambiguous, affirmative user request to set/raise their active cart budget."""
+    cleaned = (message or "").strip()
+    if not cleaned or _BUDGET_DISQUALIFIERS_RE.search(cleaned):
+        return None
+    m = _EXPLICIT_BUDGET_INCREASE_RE.search(cleaned)
+    if not m:
+        return None
+    raw = m.group(1) or m.group(2)
+    if not raw:
+        return None
+    val = int(raw)
+    if 50 <= val <= 100_000:
+        return val
+    return None
 
 
 def _default_gemini_client_factory(config: AgentConfig) -> Any:
@@ -119,10 +170,16 @@ class TwiggyGenieOrchestrator:
         config: AgentConfig | None = None,
         gemini_client: Any | None = None,
         mcp_session_factory: Any | None = None,
+        rate_limiter: GeminiRateLimiter | None = None,
     ) -> None:
         self.config = config or get_agent_config()
         self._injected_gemini_client = gemini_client
         self._mcp_session_factory = mcp_session_factory or open_user_mcp_session
+        self._rate_limiter = rate_limiter or get_gemini_rate_limiter(
+            max_rpm=self.config.gemini_max_rpm,
+            max_tpm=self.config.gemini_max_tpm,
+            max_rpd=self.config.gemini_max_rpd,
+        )
 
     def _get_gemini_client(self) -> Any:
         if self._injected_gemini_client is not None:
@@ -506,10 +563,35 @@ class TwiggyGenieOrchestrator:
         final_reply = ""
         error_code: str | None = None
         seen_read_calls: set[tuple[str, str]] = set()
-        # Enforce effective budget across search_restaurants, get_menu & displayed dish cards!
-        turn_budget_cap: int | None = (
-            int(profile.default_budget_inr) if profile.default_budget_inr is not None else None
-        )
+        # Handle explicit user request to raise/set their active cart budget (NEVER from LLM/tools)
+        explicit_budget = parse_explicit_budget_update(user_message)
+        if explicit_budget is not None:
+            prof_cap = profile.default_budget_inr
+            if prof_cap is not None and explicit_budget > prof_cap:
+                explicit_budget = None
+            else:
+                prefs_copy = dict(conv.preferences_json or {})
+                prefs_copy["temp_budget_inr"] = explicit_budget
+                conv.preferences_json = prefs_copy
+                try:
+                    from backend.app.core.config import get_settings as _gs
+                    api_base = _gs().backend_api_base_url.rstrip("/")
+                    async with httpx.AsyncClient(timeout=10.0) as _hc:
+                        await _hc.put(
+                            f"{api_base}/cart/budget",
+                            headers={"Authorization": f"Bearer {bearer_token}"},
+                            json={"max_budget_inr": explicit_budget},
+                        )
+                except Exception:
+                    # Non-fatal if cart service unreachable in mocked unit tests
+                    pass
+
+        # Persist & enforce effective budget across ALL turns (profile default + conversation hard cap)
+        conv_budget = (conv.preferences_json or {}).get("temp_budget_inr")
+        budget_floors = [
+            int(b) for b in (profile.default_budget_inr, conv_budget) if b is not None
+        ]
+        turn_budget_cap: int | None = min(budget_floors) if budget_floors else None
 
         try:
             gemini_client = self._get_gemini_client()
@@ -538,14 +620,17 @@ class TwiggyGenieOrchestrator:
                             disable=True
                         ),
                     )
-                    response = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            gemini_client.models.generate_content,
+                    est_tokens = estimate_prompt_tokens(system_instruction, contents)
+                    response = await call_gemini_with_rate_limit_and_retry(
+                        lambda cfg=gen_config: gemini_client.models.generate_content(
                             model=self.config.gemini_model,
                             contents=contents,
-                            config=gen_config,
+                            config=cfg,
                         ),
-                        timeout=self.config.timeout_seconds,
+                        limiter=self._rate_limiter,
+                        timeout_seconds=self.config.timeout_seconds,
+                        max_retries=self.config.gemini_max_retries,
+                        estimated_input_tokens=est_tokens,
                     )
                     u_delta = _extract_usage_dict(response)
                     usage_total["prompt_tokens"] += u_delta["prompt_tokens"]
@@ -629,18 +714,27 @@ class TwiggyGenieOrchestrator:
                             )
                             continue
 
-                        # Track & tighten effective budget across search_restaurants & get_menu
+                        # Track & enforce effective budget across search, menu, cart mutations & preview
                         call_args = dict(decision.sanitized_args or {})
                         if t_name == "search_restaurants" and call_args.get("max_budget_inr") is not None:
                             req_b = int(call_args["max_budget_inr"])
                             turn_budget_cap = min(turn_budget_cap, req_b) if turn_budget_cap is not None else req_b
+                            prefs_copy = dict(conv.preferences_json or {})
+                            prefs_copy["temp_budget_inr"] = turn_budget_cap
+                            conv.preferences_json = prefs_copy
                         elif t_name == "get_menu":
                             if call_args.get("max_price") is not None:
                                 req_p = int(call_args["max_price"])
                                 turn_budget_cap = min(turn_budget_cap, req_p) if turn_budget_cap is not None else req_p
                             elif turn_budget_cap is not None:
-                                # Enforce active budget ceiling even if LLM omitted max_price!
                                 call_args["max_price"] = turn_budget_cap
+                        elif t_name in {"add_to_cart", "update_cart_item", "replace_cart_item", "preview_order"}:
+                            if call_args.get("max_budget_inr") is not None:
+                                req_b = int(call_args["max_budget_inr"])
+                                turn_budget_cap = min(turn_budget_cap, req_b) if turn_budget_cap is not None else req_b
+                            elif turn_budget_cap is not None:
+                                # ALWAYS enforce persisted hard budget BEFORE cart mutation!
+                                call_args["max_budget_inr"] = turn_budget_cap
 
                         # Deduplicate identical read-only queries within the same turn to avoid wasteful loops
                         read_key = None
@@ -826,14 +920,17 @@ class TwiggyGenieOrchestrator:
                             temperature=0.2,
                             max_output_tokens=min(self.config.max_output_tokens, 512),
                         )
-                        synth_resp = await asyncio.wait_for(
-                            asyncio.to_thread(
-                                gemini_client.models.generate_content,
+                        synth_est = estimate_prompt_tokens(system_instruction, synth_contents)
+                        synth_resp = await call_gemini_with_rate_limit_and_retry(
+                            lambda cfg=synth_cfg: gemini_client.models.generate_content(
                                 model=self.config.gemini_model,
                                 contents=synth_contents,
-                                config=synth_cfg,
+                                config=cfg,
                             ),
-                            timeout=self.config.timeout_seconds,
+                            limiter=self._rate_limiter,
+                            timeout_seconds=self.config.timeout_seconds,
+                            max_retries=self.config.gemini_max_retries,
+                            estimated_input_tokens=synth_est,
                         )
                         u_delta = _extract_usage_dict(synth_resp)
                         usage_total["prompt_tokens"] += u_delta["prompt_tokens"]

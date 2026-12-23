@@ -13,6 +13,7 @@ from backend.app.models.user import User
 from backend.app.schemas.commerce import (
     CancelOrderRequest,
     CartAddItemRequest,
+    CartBudgetUpdateRequest,
     CartReplaceItemRequest,
     CartResponse,
     CartUpdateItemRequest,
@@ -64,7 +65,9 @@ def update_item_in_cart(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CartResponse:
-    return commerce_svc.update_cart_item(db, current_user, dish_id, payload.quantity)
+    return commerce_svc.update_cart_item(
+        db, current_user, dish_id, payload.quantity, max_budget_inr=payload.max_budget_inr
+    )
 
 
 @router.put("/cart/items/{dish_id}/replace", response_model=CartResponse)
@@ -75,8 +78,22 @@ def replace_item_in_cart(
     db: Session = Depends(get_db),
 ) -> CartResponse:
     return commerce_svc.replace_cart_item(
-        db, current_user, dish_id, payload.new_dish_id, payload.quantity
+        db,
+        current_user,
+        dish_id,
+        payload.new_dish_id,
+        payload.quantity,
+        max_budget_inr=payload.max_budget_inr,
     )
+
+
+@router.put("/cart/budget", response_model=CartResponse)
+def set_my_cart_budget(
+    payload: CartBudgetUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CartResponse:
+    return commerce_svc.set_cart_budget(db, current_user, payload.max_budget_inr)
 
 
 @router.delete("/cart/items/{dish_id}", response_model=CartResponse)

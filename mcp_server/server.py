@@ -412,14 +412,23 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(
         name="update_cart_item",
-        description="[Optional helper] Update quantity of an existing dish in the user's cart (1-50).",
+        description=(
+            "[Optional helper] Update quantity of an existing dish in the user's cart (1-50). "
+            "Validates projected total against profile/cart/request budget BEFORE mutating."
+        ),
         structured_output=True,
     )
-    def update_cart_item(dish_id: str, quantity: int) -> CartResponse:
+    def update_cart_item(
+        dish_id: str,
+        quantity: int,
+        max_budget_inr: int | None = None,
+    ) -> CartResponse:
         try:
             with SessionLocal() as db:
                 user = load_authenticated_user(db)
-                return commerce_svc.update_cart_item(db, user, dish_id, quantity)
+                return commerce_svc.update_cart_item(
+                    db, user, dish_id, quantity, max_budget_inr=max_budget_inr
+                )
         except Exception as exc:
             raise _handle_tool_exception(exc) from None
 
@@ -438,19 +447,23 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(
         name="replace_cart_item",
-        description="[Optional helper] Replace a dish in the user's cart with another exact dish ID.",
+        description=(
+            "[Optional helper] Replace a dish in the user's cart with another exact dish ID. "
+            "Validates projected total against profile/cart/request budget BEFORE mutating."
+        ),
         structured_output=True,
     )
     def replace_cart_item(
         old_dish_id: str,
         new_dish_id: str,
         quantity: int | None = None,
+        max_budget_inr: int | None = None,
     ) -> CartResponse:
         try:
             with SessionLocal() as db:
                 user = load_authenticated_user(db)
                 return commerce_svc.replace_cart_item(
-                    db, user, old_dish_id, new_dish_id, quantity
+                    db, user, old_dish_id, new_dish_id, quantity, max_budget_inr=max_budget_inr
                 )
         except Exception as exc:
             raise _handle_tool_exception(exc) from None

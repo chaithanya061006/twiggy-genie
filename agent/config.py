@@ -18,6 +18,10 @@ class AgentConfig:
     mcp_server_url: str
     high_value_threshold_inr: int
     confirmation_expire_minutes: int
+    gemini_max_rpm: int = 12
+    gemini_max_tpm: int = 200_000
+    gemini_max_rpd: int = 480
+    gemini_max_retries: int = 2
 
     @property
     def is_gemini_configured(self) -> bool:
@@ -37,4 +41,8 @@ def get_agent_config() -> AgentConfig:
         mcp_server_url=s.mcp_server_url,
         high_value_threshold_inr=s.high_value_order_confirm_inr,
         confirmation_expire_minutes=s.confirmation_expire_minutes,
+        gemini_max_rpm=s.gemini_max_rpm,
+        gemini_max_tpm=s.gemini_max_tpm,
+        gemini_max_rpd=s.gemini_max_rpd,
+        gemini_max_retries=s.gemini_max_retries,
     )

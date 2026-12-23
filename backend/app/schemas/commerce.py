@@ -51,16 +51,24 @@ class CartAddItemRequest(BaseModel):
 
 class CartUpdateItemRequest(BaseModel):
     quantity: int = Field(..., ge=1, le=50)
+    max_budget_inr: int | None = Field(default=None, gt=0, le=100000)
 
 
 class CartReplaceItemRequest(BaseModel):
     new_dish_id: str = Field(..., min_length=1, max_length=16)
     quantity: int | None = Field(default=None, ge=1, le=50)
+    max_budget_inr: int | None = Field(default=None, gt=0, le=100000)
 
     @field_validator("new_dish_id")
     @classmethod
     def _normalize_dish_id(cls, value: str) -> str:
         return value.strip().upper()
+
+
+class CartBudgetUpdateRequest(BaseModel):
+    """Explicit user action to set/raise/clear the cart-scoped hard budget (never overrides profile)."""
+
+    max_budget_inr: int | None = Field(default=None, gt=0, le=100000)
 
 
 # --- Cart Responses ---

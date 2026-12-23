@@ -224,15 +224,35 @@ def _build_cart_item_responses(items: list[CartItem]) -> list[CartItemResponse]:
     ]
 
 
-def _check_budget(total_inr: Decimal, effective_budget_inr: int | None) -> None:
+def _check_budget(
+    total_inr: Decimal,
+    effective_budget_inr: int | None,
+    *,
+    profile_budget_inr: int | None = None,
+    cart_budget_inr: int | None = None,
+    request_budget_inr: int | None = None,
+) -> None:
     if effective_budget_inr is not None and total_inr > _money(effective_budget_inr):
+        if request_budget_inr is not None and request_budget_inr == effective_budget_inr:
+            budget_source = "request"
+        elif cart_budget_inr is not None and cart_budget_inr == effective_budget_inr:
+            budget_source = "cart"
+        else:
+            budget_source = "profile"
         raise GuardrailError(
             "BUDGET_EXCEEDED",
-            f"Projected total ₹{total_inr} exceeds effective budget of ₹{effective_budget_inr}.",
+            (
+                f"Projected total ₹{total_inr} exceeds your active {budget_source} budget "
+                f"of ₹{effective_budget_inr}. Your cart was left unchanged — please reduce "
+                "quantity or explicitly increase your budget."
+            ),
             http_status=status.HTTP_400_BAD_REQUEST,
             details={
                 "projected_total_inr": str(total_inr),
                 "effective_budget_inr": effective_budget_inr,
+                "budget_source": budget_source,
+                "suggested_action": "Reduce quantity or explicitly increase your budget.",
+                "cart_modified": False,
             },
         )
 
@@ -482,7 +502,13 @@ def add_to_cart(
         + _money(settings.delivery_fee_inr)
         + _money(projected_subtotal * Decimal(str(settings.gst_rate)))
     )
-    _check_budget(projected_total, eff_budget)
+    _check_budget(
+        projected_total,
+        eff_budget,
+        profile_budget_inr=user.profile.default_budget_inr,
+        cart_budget_inr=cart.active_budget_inr,
+        request_budget_inr=max_budget_inr,
+    )
 
     # Apply mutation
     if clearing_for_new_restaurant:
@@ -514,7 +540,14 @@ def add_to_cart(
     return _build_cart_response(db, refreshed, user.profile)
 
 
-def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
+def update_cart_item(
+    db: Session,
+    user: User,
+    dish_id: str,
+    quantity: int,
+    *,
+    max_budget_inr: int | None = None,
+) -> CartResponse:
     if quantity < 1 or quantity > 50:
         raise GuardrailError(
             "INVALID_QUANTITY",
@@ -533,7 +566,9 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Ca
         )
 
     restaurant = db.get(Restaurant, target.dish.restaurant_id)
-    eff_diet, eff_allergens, eff_budget = _effective_constraints(user.profile, cart)
+    eff_diet, eff_allergens, eff_budget = _effective_constraints(
+        user.profile, cart, max_budget_inr=max_budget_inr
+    )
     _assert_dish_and_restaurant_allowed(
         target.dish, restaurant, eff_diet, eff_allergens, normalized_dish_id
     )
@@ -549,10 +584,17 @@ def update_cart_item(db: Session, user: User, dish_id: str, quantity: int) -> Ca
         + _money(settings.delivery_fee_inr)
         + _money(projected_subtotal * Decimal(str(settings.gst_rate)))
     )
-    _check_budget(projected_total, eff_budget)
+    _check_budget(
+        projected_total,
+        eff_budget,
+        profile_budget_inr=user.profile.default_budget_inr,
+        cart_budget_inr=cart.active_budget_inr,
+        request_budget_inr=max_budget_inr,
+    )
 
     target.quantity = quantity
     db.add(target)
+    _persist_request_constraints(cart, max_budget_inr=max_budget_inr)
     _bump_cart_and_invalidate(db, cart, "cart_item_updated")
     db.commit()
 
@@ -588,6 +630,8 @@ def replace_cart_item(
     old_dish_id: str,
     new_dish_id: str,
     quantity: int | None = None,
+    *,
+    max_budget_inr: int | None = None,
 ) -> CartResponse:
     old_id = old_dish_id.strip().upper()
     new_id = new_dish_id.strip().upper()
@@ -613,7 +657,9 @@ def replace_cart_item(
         select(Dish).options(joinedload(Dish.restaurant)).where(Dish.id == new_id)
     )
     new_rest = new_dish.restaurant if new_dish else None
-    eff_diet, eff_allergens, eff_budget = _effective_constraints(user.profile, cart)
+    eff_diet, eff_allergens, eff_budget = _effective_constraints(
+        user.profile, cart, max_budget_inr=max_budget_inr
+    )
     new_dish, new_rest = _assert_dish_and_restaurant_allowed(
         new_dish, new_rest, eff_diet, eff_allergens, new_id
     )
@@ -654,7 +700,13 @@ def replace_cart_item(
         + _money(settings.delivery_fee_inr)
         + _money(projected_subtotal * Decimal(str(settings.gst_rate)))
     )
-    _check_budget(projected_total, eff_budget)
+    _check_budget(
+        projected_total,
+        eff_budget,
+        profile_budget_inr=user.profile.default_budget_inr,
+        cart_budget_inr=cart.active_budget_inr,
+        request_budget_inr=max_budget_inr,
+    )
 
     db.delete(old_item)
     cart.items.remove(old_item)
@@ -667,7 +719,47 @@ def replace_cart_item(
         cart.items.append(replacement)
         cart.restaurant_id = new_rest.id
 
+    _persist_request_constraints(cart, max_budget_inr=max_budget_inr)
     _bump_cart_and_invalidate(db, cart, "cart_item_replaced")
+    db.commit()
+
+    refreshed = _load_cart_with_items(db, user.id)
+    return _build_cart_response(db, refreshed, user.profile)
+
+
+def set_cart_budget(
+    db: Session,
+    user: User,
+    max_budget_inr: int | None,
+) -> CartResponse:
+    """Explicitly update the cart-scoped hard budget (never overrides a stricter profile budget)."""
+    if max_budget_inr is not None and max_budget_inr <= 0:
+        raise GuardrailError(
+            "INVALID_BUDGET",
+            "Budget must be greater than zero.",
+            http_status=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+    if (
+        max_budget_inr is not None
+        and user.profile.default_budget_inr is not None
+        and max_budget_inr > user.profile.default_budget_inr
+    ):
+        raise GuardrailError(
+            "PROFILE_BUDGET_LIMIT",
+            (
+                f"Cannot raise cart budget to ₹{max_budget_inr} above your profile default budget "
+                f"of ₹{user.profile.default_budget_inr}. Update your profile budget explicitly first."
+            ),
+            http_status=status.HTTP_400_BAD_REQUEST,
+            details={
+                "requested_budget_inr": max_budget_inr,
+                "profile_default_budget_inr": user.profile.default_budget_inr,
+            },
+        )
+
+    cart = _load_cart_with_items(db, user.id, for_update=True)
+    cart.active_budget_inr = max_budget_inr
+    _bump_cart_and_invalidate(db, cart, "cart_budget_updated")
     db.commit()
 
     refreshed = _load_cart_with_items(db, user.id)
@@ -740,7 +832,13 @@ def preview_order(
 
     assert restaurant is not None
     pricing = _compute_pricing(cart.items)
-    _check_budget(pricing.total_inr, eff_budget)
+    _check_budget(
+        pricing.total_inr,
+        eff_budget,
+        profile_budget_inr=user.profile.default_budget_inr,
+        cart_budget_inr=cart.active_budget_inr,
+        request_budget_inr=max_budget_inr,
+    )
 
     address = (delivery_address or user.profile.address or "").strip()
     if not address:
@@ -1052,7 +1150,13 @@ def place_order(
             "Dish prices changed since preview. Please preview your order again.",
             http_status=status.HTTP_409_CONFLICT,
         )
-    _check_budget(pricing.total_inr, eff_budget)
+    _check_budget(
+        pricing.total_inr,
+        eff_budget,
+        profile_budget_inr=user.profile.default_budget_inr,
+        cart_budget_inr=cart.active_budget_inr,
+        request_budget_inr=conf.effective_budget_inr,
+    )
 
     now = _utcnow()
     order = Order(

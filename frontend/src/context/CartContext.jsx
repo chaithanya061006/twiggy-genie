@@ -160,6 +160,30 @@ export function CartProvider({ children }) {
     }
   }, [token, toast]);
 
+  const setCartBudget = useCallback(
+    async (maxBudgetInr) => {
+      if (!token) return null;
+      try {
+        const updated = await apiRequest('/cart/budget', {
+          method: 'PUT',
+          token,
+          body: { max_budget_inr: maxBudgetInr },
+        });
+        setCart(updated);
+        toast.success(
+          maxBudgetInr
+            ? `Cart budget updated to ₹${maxBudgetInr}.`
+            : 'Cart budget override cleared.'
+        );
+        return updated;
+      } catch (err) {
+        toast.error(err.message);
+        throw err;
+      }
+    },
+    [token, toast]
+  );
+
   return (
     <CartContext.Provider
       value={{
@@ -174,6 +198,7 @@ export function CartProvider({ children }) {
         updateItemQuantity,
         removeItem,
         replaceItem,
+        setCartBudget,
         clearCart,
         replaceConflict,
         confirmReplaceCart,

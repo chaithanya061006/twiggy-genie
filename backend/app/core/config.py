@@ -47,11 +47,15 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = Field(default=60, ge=1, le=1440)
 
-    # Gemini / Agent (Phase 5)
+    # Gemini / Agent (Phase 5 + Day 2 free-tier quota guard)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_max_tool_turns: int = Field(default=6, ge=1, le=12)
     gemini_max_output_tokens: int = Field(default=1024, ge=128, le=8192)
+    gemini_max_rpm: int = Field(default=12, ge=1, le=1000)
+    gemini_max_tpm: int = Field(default=200_000, ge=1000, le=5_000_000)
+    gemini_max_rpd: int = Field(default=480, ge=1, le=100_000)
+    gemini_max_retries: int = Field(default=2, ge=0, le=5)
     agent_max_history_messages: int = Field(default=12, ge=2, le=50)
     agent_timeout_seconds: float = Field(default=30.0, gt=1.0, le=120.0)
     order_stream_poll_seconds: float = Field(default=2.0, ge=0.2, le=30.0)
