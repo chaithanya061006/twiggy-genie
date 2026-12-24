@@ -77,6 +77,33 @@ def redact_secrets(text: str) -> str:
     return redacted
 
 
+_CLEAR_CART_DISQUALIFIERS_RE = re.compile(
+    r"(\?|\b(?:do\s+not|don't|dont|never|no|not|can't|cannot|can\s+i|should\s+i|"
+    r"what\s+if|if\s+i|suppose|maybe|perhaps|nahi|nahin|mat|agar|shayad)\b)",
+    re.IGNORECASE,
+)
+
+_CLEAR_CART_EXPLICIT_RE = re.compile(
+    r"(?:\b(?:clear|empty|wipe)\s+(?:my\s+|the\s+|this\s+|entire\s+|whole\s+)?cart\b"
+    r"|\bcart\s+(?:clear|khali|saaf)\s*(?:kar|karo|kardo|kar\s+do|karde|kijiye)?\b"
+    r"|\b(?:remove|delete)\s+all\s+(?:items|dishes|things)\b"
+    r"|\bsab\s+(?:items?|dishes?|kuch)?\s*hata\s*(?:do|de|dijiye)\b"
+    r"|कार्ट\s*(?:खाली|साफ|क्लियर)\s*(?:कर|करो|कर\s*दो|कीजिए)?"
+    r"|सभी\s*आइटम\s*हटा)",
+    re.IGNORECASE,
+)
+
+
+def user_explicitly_requested_clear_cart(user_message: str | None) -> bool:
+    """Return True only when the user unambiguously asked to empty/clear the cart."""
+    if not user_message or not user_message.strip():
+        return False
+    text = user_message.strip()
+    if _CLEAR_CART_DISQUALIFIERS_RE.search(text):
+        return False
+    return bool(_CLEAR_CART_EXPLICIT_RE.search(text))
+
+
 def sanitize_and_validate_tool_call(
     tool_name: str,
     raw_args: dict[str, Any] | None,
@@ -84,6 +111,7 @@ def sanitize_and_validate_tool_call(
     *,
     profile_diet: str | None = None,
     profile_allergens: list[str] | None = None,
+    user_message: str | None = None,
 ) -> ToolPolicyDecision:
     """Deterministically inspect every Gemini-proposed tool call before invoking MCP."""
     if tool_name not in allowed_tool_names:
@@ -125,6 +153,20 @@ def sanitize_and_validate_tool_call(
                 "in a separate turn."
             ),
         )
+
+    # Hard-block destructive clear_cart unless the user explicitly requested emptying the cart
+    if tool_name == "clear_cart" and user_message is not None:
+        if not user_explicitly_requested_clear_cart(user_message):
+            return ToolPolicyDecision(
+                allowed=False,
+                code="CLEAR_CART_EXPLICIT_REQUEST_REQUIRED",
+                reason=(
+                    "Do NOT call clear_cart during quantity updates, budget increases, or "
+                    "BUDGET_EXCEEDED recovery unless the user explicitly asked to empty/clear "
+                    "their cart. Keep existing items and quantities unchanged and use "
+                    "update_cart_item/remove_cart_item or ask the user."
+                ),
+            )
 
     # Validate dish quantity deterministically
     if tool_name in {"add_to_cart", "update_cart_item"} and "quantity" in args:

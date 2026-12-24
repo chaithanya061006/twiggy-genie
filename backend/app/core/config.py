@@ -1,5 +1,6 @@
 """Application configuration loaded strictly from environment variables / .env."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -141,8 +142,50 @@ class Settings(BaseSettings):
         return [h.strip() for h in self.mcp_allowed_hosts.split(",") if h.strip()]
 
     @property
+    def resolved_backend_api_base_url(self) -> str:
+        return resolve_backend_api_base_url(
+            self.backend_api_base_url,
+            env_override=os.getenv("BACKEND_API_BASE_URL"),
+            configured_explicitly="backend_api_base_url" in self.model_fields_set,
+            env_port=os.getenv("PORT"),
+            fallback_port=self.api_port,
+        )
+
+    @property
     def data_dir(self) -> Path:
         return PROJECT_ROOT / "data"
+
+
+def resolve_backend_api_base_url(
+    configured_url: str | None = None,
+    *,
+    env_override: str | None = None,
+    configured_explicitly: bool = False,
+    env_port: str | None = None,
+    fallback_port: int = 8000,
+) -> str:
+    """Resolve the loopback FastAPI base URL reliably across local dev and Render PORTs.
+
+    Priority:
+    1. Explicit ``BACKEND_API_BASE_URL`` env var.
+    2. Explicitly configured ``backend_api_base_url`` (e.g. from ``.env`` file).
+    3. Dynamic ``PORT`` env var (e.g. Render sets ``PORT=10000``).
+    4. Fallback ``http://127.0.0.1:{fallback_port}/api/v1`` (local dev default).
+    """
+    if env_override and env_override.strip():
+        return env_override.strip().rstrip("/")
+    if configured_explicitly and configured_url and configured_url.strip():
+        return configured_url.strip().rstrip("/")
+    if env_port and env_port.strip():
+        try:
+            port_num = int(env_port.strip())
+            if 1 <= port_num <= 65535:
+                return f"http://127.0.0.1:{port_num}/api/v1"
+        except ValueError:
+            pass
+    if configured_url and configured_url.strip():
+        return configured_url.strip().rstrip("/")
+    return f"http://127.0.0.1:{fallback_port}/api/v1"
 
 
 @lru_cache(maxsize=1)

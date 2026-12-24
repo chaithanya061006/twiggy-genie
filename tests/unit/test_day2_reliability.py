@@ -219,17 +219,25 @@ def test_orchestrator_persists_and_injects_budget_across_turns() -> None:
     db = MagicMock()
 
     import agent.orchestrator as orch_mod
-    orig_get, orig_app, orig_hist, orig_pref = (
+    orig_get, orig_app, orig_hist, orig_pref, orig_sync = (
         orch_mod.get_or_create_conversation,
         orch_mod.append_message,
         orch_mod.load_bounded_history,
         orch_mod.get_user_past_order_preferences,
+        orch_mod.sync_cart_budget_via_api,
     )
+    sync_calls: list[int] = []
+
+    async def fake_sync(*, api_base, bearer_token, max_budget_inr, timeout_seconds=10.0):
+        sync_calls.append(max_budget_inr)
+        return True, None, None
+
     try:
         orch_mod.get_or_create_conversation = lambda *a, **k: conv
         orch_mod.append_message = lambda *a, **k: None
         orch_mod.load_bounded_history = lambda *a, **k: [SimpleNamespace(role="user", content="msg")]
         orch_mod.get_user_past_order_preferences = lambda *a, **k: {"enabled": True, "has_history": False}
+        orch_mod.sync_cart_budget_via_api = fake_sync
 
         # Turn 1: under ₹400 persisted
         step_holder.update(turn=1, idx=0)
@@ -243,9 +251,10 @@ def test_orchestrator_persists_and_injects_budget_across_turns() -> None:
         assert upd2["max_budget_inr"] == 400
         assert any(t.error_code == "BUDGET_EXCEEDED" for t in resp2.tool_trace)
 
-        # Turn 3: explicit budget increase to ₹600 -> injects max_budget_inr=600 -> allowed!
+        # Turn 3: explicit budget increase to ₹600 -> syncs API + injects max_budget_inr=600 -> allowed!
         step_holder.update(turn=3, idx=0)
         resp3, _ = asyncio.run(orch.run_turn(db=db, user=user, bearer_token="tok", user_message="Increase my budget to ₹600 and make it two"))
+        assert sync_calls == [600]
         upd3 = [a for n, a in captured_calls if n == "update_cart_item"][-1]
         assert upd3["max_budget_inr"] == 600
         assert resp3.tool_trace[-1].status == "ok"
@@ -254,6 +263,7 @@ def test_orchestrator_persists_and_injects_budget_across_turns() -> None:
         orch_mod.append_message = orig_app
         orch_mod.load_bounded_history = orig_hist
         orch_mod.get_user_past_order_preferences = orig_pref
+        orch_mod.sync_cart_budget_via_api = orig_sync
 
 
 # ---------------------------------------------------------------------------

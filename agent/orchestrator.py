@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -31,6 +32,9 @@ from google.genai import types
 from sqlalchemy.orm import Session
 
 from agent.config import AgentConfig, get_agent_config
+from backend.app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 from agent.rate_limiter import (
     GeminiQuotaError,
     GeminiRateLimiter,
@@ -140,6 +144,95 @@ _BUDGET_DISQUALIFIERS_RE = re.compile(
     r"might|possibly|was|were|nahi|nahin|mat|agar|shayad|shayed)\b)",
     re.I,
 )
+
+
+async def sync_cart_budget_via_api(
+    *,
+    api_base: str,
+    bearer_token: str,
+    max_budget_inr: int,
+    timeout_seconds: float = 10.0,
+) -> tuple[bool, str | None, str | None]:
+    """Synchronize an explicit user budget change via FastAPI ``PUT /cart/budget``.
+
+    Never swallows errors silently and never logs bearer tokens or secrets.
+    Returns ``(ok, error_code, user_safe_message)``.
+    """
+    target_url = f"{api_base.rstrip('/')}/cart/budget"
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            resp = await client.put(
+                target_url,
+                headers={"Authorization": f"Bearer {bearer_token}"},
+                json={"max_budget_inr": max_budget_inr},
+            )
+    except Exception as exc:
+        logger.warning(
+            "cart_budget_sync_failed %s",
+            json.dumps(
+                {
+                    "event": "cart_budget_sync_failed",
+                    "target_url": target_url,
+                    "status_code": None,
+                    "error_code": "BUDGET_SYNC_UNAVAILABLE",
+                    "error_type": type(exc).__name__,
+                    "requested_budget_inr": max_budget_inr,
+                }
+            ),
+        )
+        return (
+            False,
+            "BUDGET_SYNC_UNAVAILABLE",
+            (
+                f"I couldn't update your cart budget to ₹{max_budget_inr} right now because the "
+                "budget service could not be reached. Your existing cart items and quantities were "
+                "kept unchanged — please try again in a moment."
+            ),
+        )
+
+    if resp.status_code == 200:
+        return True, None, None
+
+    err_code = "BUDGET_SYNC_FAILED"
+    err_msg = None
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            detail = body.get("detail") if isinstance(body.get("detail"), dict) else body.get("error")
+            if isinstance(detail, dict):
+                err_code = str(detail.get("code") or detail.get("error_code") or err_code)
+                err_msg = detail.get("message")
+            elif isinstance(body.get("code"), str):
+                err_code = body["code"]
+                err_msg = body.get("message")
+    except Exception:
+        pass
+
+    logger.warning(
+        "cart_budget_sync_failed %s",
+        json.dumps(
+            {
+                "event": "cart_budget_sync_failed",
+                "target_url": target_url,
+                "status_code": resp.status_code,
+                "error_code": err_code,
+                "error_type": "HTTPStatusError",
+                "requested_budget_inr": max_budget_inr,
+            }
+        ),
+    )
+
+    if err_code == "PROFILE_BUDGET_LIMIT" and err_msg:
+        return False, err_code, f"{err_msg} Your existing cart items and quantities were kept unchanged."
+
+    return (
+        False,
+        err_code,
+        (
+            f"I couldn't update your cart budget to ₹{max_budget_inr} (status {resp.status_code}: "
+            f"{err_code}). Your existing cart items and quantities were kept unchanged."
+        ),
+    )
 
 
 def parse_explicit_budget_update(message: str) -> int | None:
@@ -528,6 +621,111 @@ class TwiggyGenieOrchestrator:
 
         # 2) Run Gemini tool-calling loop over isolated Streamable HTTP MCP session
         profile = user.profile
+        trace = []
+        cards = ChatCards()
+        usage_total = {"prompt_tokens": 0, "candidate_tokens": 0, "total_tokens": 0, "llm_calls": 0}
+        pending_action = conv.pending_action_json
+        final_reply = ""
+        error_code: str | None = None
+        seen_read_calls: set[tuple[str, str]] = set()
+
+        # Handle explicit user request to raise/set their active cart budget (NEVER from LLM/tools)
+        # MUST run BEFORE build_system_instruction so the prompt reflects the updated budget.
+        explicit_budget = parse_explicit_budget_update(user_message)
+        if explicit_budget is not None:
+            prof_cap = profile.default_budget_inr
+            if prof_cap is not None and explicit_budget > prof_cap:
+                safe_reply = redact_secrets(
+                    f"Your profile has a stricter default budget of ₹{prof_cap}, so I cannot raise "
+                    f"your active cart budget to ₹{explicit_budget}. Your existing cart items and "
+                    "quantities were kept unchanged. Update your profile budget directly if you'd like "
+                    "to change this limit."
+                )
+                trace.append(
+                    ToolTraceEntry(
+                        tool_name="set_cart_budget",
+                        label="Updating active cart budget",
+                        status="blocked",
+                        summary=f"Requested ₹{explicit_budget} exceeds profile limit ₹{prof_cap}.",
+                        error_code="PROFILE_BUDGET_LIMIT",
+                    )
+                )
+                append_message(
+                    db,
+                    conv,
+                    role="assistant",
+                    content=safe_reply,
+                    turn_number=current_turn,
+                    tool_trace=[t.model_dump() for t in trace],
+                    cards=cards.model_dump(mode="json"),
+                )
+                db.commit()
+                return (
+                    ChatResponse(
+                        conversation_id=conv.id,
+                        turn_number=current_turn,
+                        reply=safe_reply,
+                        tool_trace=trace,
+                        pending_confirmation=to_public_pending_summary(pending_action),
+                        cards=cards,
+                        usage=None,
+                        error_code="PROFILE_BUDGET_LIMIT",
+                    ),
+                    emitted_events,
+                )
+
+            api_base = get_settings().resolved_backend_api_base_url
+            synced, sync_err_code, sync_msg = await sync_cart_budget_via_api(
+                api_base=api_base,
+                bearer_token=bearer_token,
+                max_budget_inr=explicit_budget,
+            )
+            if not synced:
+                # Abort cleanly rather than letting Gemini hit a stale budget cap and try clear_cart!
+                safe_reply = redact_secrets(
+                    sync_msg
+                    or (
+                        f"I couldn't update your cart budget to ₹{explicit_budget}. "
+                        "Your existing cart items and quantities were kept unchanged."
+                    )
+                )
+                trace.append(
+                    ToolTraceEntry(
+                        tool_name="set_cart_budget",
+                        label="Updating active cart budget",
+                        status="error",
+                        summary=f"Budget sync failed ({sync_err_code}). Cart preserved unchanged.",
+                        error_code=sync_err_code,
+                    )
+                )
+                append_message(
+                    db,
+                    conv,
+                    role="assistant",
+                    content=safe_reply,
+                    turn_number=current_turn,
+                    tool_trace=[t.model_dump() for t in trace],
+                    cards=cards.model_dump(mode="json"),
+                )
+                db.commit()
+                return (
+                    ChatResponse(
+                        conversation_id=conv.id,
+                        turn_number=current_turn,
+                        reply=safe_reply,
+                        tool_trace=trace,
+                        pending_confirmation=to_public_pending_summary(pending_action),
+                        cards=cards,
+                        usage=None,
+                        error_code=sync_err_code,
+                    ),
+                    emitted_events,
+                )
+
+            prefs_copy = dict(conv.preferences_json or {})
+            prefs_copy["temp_budget_inr"] = explicit_budget
+            conv.preferences_json = prefs_copy
+
         profile_summary = {
             "diet": profile.diet,
             "allergens": list(profile.allergens or []),
@@ -555,36 +753,6 @@ class TwiggyGenieOrchestrator:
                     parts=[types.Part.from_text(text=row.content)],
                 )
             )
-
-        trace = []
-        cards = ChatCards()
-        usage_total = {"prompt_tokens": 0, "candidate_tokens": 0, "total_tokens": 0, "llm_calls": 0}
-        pending_action = conv.pending_action_json
-        final_reply = ""
-        error_code: str | None = None
-        seen_read_calls: set[tuple[str, str]] = set()
-        # Handle explicit user request to raise/set their active cart budget (NEVER from LLM/tools)
-        explicit_budget = parse_explicit_budget_update(user_message)
-        if explicit_budget is not None:
-            prof_cap = profile.default_budget_inr
-            if prof_cap is not None and explicit_budget > prof_cap:
-                explicit_budget = None
-            else:
-                prefs_copy = dict(conv.preferences_json or {})
-                prefs_copy["temp_budget_inr"] = explicit_budget
-                conv.preferences_json = prefs_copy
-                try:
-                    from backend.app.core.config import get_settings as _gs
-                    api_base = _gs().backend_api_base_url.rstrip("/")
-                    async with httpx.AsyncClient(timeout=10.0) as _hc:
-                        await _hc.put(
-                            f"{api_base}/cart/budget",
-                            headers={"Authorization": f"Bearer {bearer_token}"},
-                            json={"max_budget_inr": explicit_budget},
-                        )
-                except Exception:
-                    # Non-fatal if cart service unreachable in mocked unit tests
-                    pass
 
         # Persist & enforce effective budget across ALL turns (profile default + conversation hard cap)
         conv_budget = (conv.preferences_json or {}).get("temp_budget_inr")
@@ -668,6 +836,7 @@ class TwiggyGenieOrchestrator:
                             allowed_tools,
                             profile_diet=profile.diet,
                             profile_allergens=list(profile.allergens or []),
+                            user_message=user_message,
                         )
 
                         if not decision.allowed:
