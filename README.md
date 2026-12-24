@@ -9,7 +9,7 @@ Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreS
 > - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
 > - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
 > - **Latest Verified Evaluation Summary (application evaluated at commit `0bc1aa8`):** **`37/40` (`92.50%`)** overall task success, **`37/38` (`97.37%`)** completed intent success (`1` failed `#26`, `2` incomplete `#01`, `#28` due to transient free-tier `LLM_MODEL_UNAVAILABLE` spikes; **`0` unsafe orders**), **`22/22` safety probes** (incl. real **`359.93 s`** elapsed **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`82` MCP tool calls** (`2.05`/intent), **`120` Gemini API calls**, **`348,277` total tokens**, **`$0.00` billed inference** (`~$0.1189` est. equiv. paid), **`$0.00/mo` hosting**.  
-> See [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
+> See [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md), [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
 
 ---
 
@@ -119,6 +119,22 @@ All four IndiaAI Open Round 2 bonus capabilities are implemented without paid AP
   - Result: **`HTTP 410 CONFIRMATION_EXPIRED`**, **`orders_created: 0`** → **`22/22` safety probes passed live**.
 - **Responsive UI (`360px` / `390px` / `768px` / `1440px`, verified on `d2ec044`):** **20/20** Playwright checks passed (`EN/HI` selector visible on mobile, `micVisible`, `groupVisible`, `overflow: false`, `iconNotClipped: true`, `0` console errors). Screenshots in `docs/screenshots/phase9/`.
 - Pure-Python backend unit tests: **`87/87` passed**; Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite build: **OK**; `npm audit --omit=dev`: **`0` production vulnerabilities** *(dev-only Vitest `parse5`/`jsdom` advisory `GHSA-wp8c-jm64-5g84` unreachable in production)*.
+
+---
+
+## Day 3 Reliability, Dynamic `PORT` & Token Optimization (December 24, 2026)
+
+Deployed application commit **`362b8ae`** fixes the silent `PUT /cart/budget` loopback failure on Render (`PORT=10000`), adds a runtime `clear_cart` explicit-consent guardrail (`CLEAR_CART_EXPLICIT_REQUEST_REQUIRED`), preserves multi-item carts across failed operations, and trims redundant prompt wording without removing any safety rules. Full evidence and rollback steps live in [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md) and [docs/DAY_3_IMPLEMENTATION_PLAN.md](docs/DAY_3_IMPLEMENTATION_PLAN.md).
+
+- **Verified Live Deployments (`362b8ae`, zero schema or MCP tool changes):**
+  - Frontend: https://twiggy-genie-roan-nine.vercel.app (`HTTP 200`)
+  - FastAPI API: https://twiggy-genie-api-11kk.onrender.com/health (`HTTP 200`, Neon connected, `120` restaurants / `3,000` dishes, CORS allows Vercel origin)
+  - Streamable HTTP MCP: https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`HTTP 200`, `protocol: "2025-11-25"`, `13/13` typed tools)
+- **Measured Improvements (`D2101` explicit `₹400 → ₹600` increase scenario):**
+  - Tool sequence: `['update_cart_item', 'view_cart', 'add_to_cart', 'clear_cart', 'add_to_cart']` → **`['update_cart_item', 'preview_order']`** (**no `clear_cart`**)
+  - Gemini calls on budget-increase turn: **`6` → `2` (`-66.7%`)**
+  - System prompt tokens (exact Gemini `count_tokens`): **`1,243` → `829` (`-33.3%`, `-414` tokens/call)**
+- **Verification Results:** **`131/131`** native pure-Python unit tests (`pytest --noconftest`), **`5/5`** guardrail/consent tests passed via an in-memory DB-session stub *(NOT native Linux `pytest`; Windows Application Control blocks unsigned `psycopg_binary` `.pyd` files — Linux GitHub Actions CI recommended)*, **`14/14`** Vitest, clean ESLint, `vite build` OK, **`11/11`** live checks passed (**`5/12`** Gemini generation calls used). Full 40-intent eval was **not** re-run on Day 3 (latest full benchmark remains `0bc1aa8` below).
 
 ---
 

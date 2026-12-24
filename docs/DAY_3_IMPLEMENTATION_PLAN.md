@@ -1,8 +1,8 @@
 # Twiggy Genie — Day 3 Implementation Plan
 
 - **Date:** December 24, 2026
-- **Phase:** Day 3, Phase 2 complete (**local edits verified; NO deployment, NO commit, NO GitHub push performed — awaiting approval for Phase 3**)
-- **Live Deployed App Commit:** `4663363` (`origin/main` docs HEAD: `0ae5662`; local `main`: `491aed4`)
+- **Phase:** Day 3 **CLOSED (Phases 1–4 complete; app commit `362b8ae` live and verified; Phase 4 docs committed locally awaiting push approval)**
+- **Live Deployed App Commit:** `362b8ae` (`origin/main`, pushed `2026-12-24 20:31:01 +0530`; local private `main`: `deeb0b6`)
 - **Database:** Neon PostgreSQL (`120` restaurants = `111` open + `9` closed; `3,000` dishes)
 - **Model:** `gemini-3.5-flash-lite` (Google AI Studio free tier; paid billing **NOT** enabled)
 
@@ -112,5 +112,21 @@
 3. In-memory `GeminiRateLimiter` resets on container restart (single-worker Render Free tier).
 4. Optional sanitized MCP Inspector v2.20.0 screenshot not yet added to `docs/screenshots/`.
 
-## 5. Awaiting Approval for Phase 3
-Do not deploy, commit, or push yet. Awaiting explicit approval to commit Phase 2 changes, push sanitized `public-main:main`, verify automatic Render/Vercel deploys, and run the capped live Turn 4 regression (`<= 12` Gemini calls).
+## 5. Phase 3 Deployment & Live Verification — COMPLETE (`362b8ae`, 2026-12-24)
+Full details, before/after comparison, security scan evidence, and rollback instructions are recorded in [DAY_3_RELIABILITY_REPORT.md](DAY_3_RELIABILITY_REPORT.md).
+
+- **Completed tasks:**
+  - `D3-01`: Dynamic `PORT` loopback resolution (`resolve_backend_api_base_url()`), safe structured logging (`sync_cart_budget_via_api()`), no silent swallowing, abort before Gemini on failure, budget sync moved ahead of `build_system_instruction()`.
+  - `D3-03`: Runtime `clear_cart` explicit-consent guardrail (`CLEAR_CART_EXPLICIT_REQUEST_REQUIRED`) + prompt rule + multi-item cart preservation regression test.
+  - `D3-04`: System prompt trimmed from `1,243` → **`829` exact Gemini tokens (`-33.3%`)** with all safety rules verified.
+  - `D3-06`: `asyncio_default_fixture_loop_scope = function` added to `pytest.ini` (warning resolved).
+  - Pre-deploy: **`131/131`** native unit tests (`pytest --noconftest`), **`5/5`** guardrail/consent tests passed via an in-memory DB-session stub *(NOT native Linux `pytest`)*, **`14/14`** Vitest, clean ESLint, `vite build` OK.
+  - Deploy: Pushed sanitized `public-main` → `origin/main` (`362b8ae`), verified Vercel, Render API (`120`/`3,000`, CORS), Render MCP (`13/13` typed tools), JWT auth, REST cycle, and live `D2101` regression (**`11/11` checks passed, `5/12` Gemini calls**; Turn 2 dropped from `6` calls with `clear_cart` to **`2` calls `['update_cart_item', 'preview_order']`, `-66.7%`**).
+
+### Remaining Limitations (Carried Forward)
+1. Native local `pytest` for `tests/unit/test_agent_guardrails_and_consent.py` and DB-backed tests remains blocked on Windows by Application Control (`NotSigned` `psycopg_binary` `.pyd` extensions) — add Linux-based GitHub Actions CI.
+2. Full 40-intent live Gemini evaluation not re-run on Day 3 (`0bc1aa8` remains the latest full benchmark: `37/40` overall, `37/38` completed, `22/22` safety probes).
+3. In-memory `GeminiRateLimiter` resets on container restart (single-worker Render Free tier).
+4. Optional sanitized MCP Inspector v2.20.0 screenshots not yet stored in `docs/screenshots/`.
+5. Open-Meteo unreachable from Render; live weather served via `wttr.in`.
+6. Render Free cold starts (~`45 s` API / ~`40 s` MCP).
