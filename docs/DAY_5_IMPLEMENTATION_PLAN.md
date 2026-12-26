@@ -1,7 +1,7 @@
 # Twiggy Genie — Day 5 Implementation Plan
 
 - **Date:** December 26, 2026
-- **Phase:** Day 5, Phase 1 complete (**Read-only investigation & planning — NO code changes, NO DB/MCP schema changes, NO commits, NO pushes, NO deploys, `0` Gemini generation calls**)
+- **Phase:** Day 5, Phase 4B complete (**`ML-1` RESOLVED on `2c26577`; Hosted CI `3/3` PASS; `7/7` live multilingual PASS; `8/8` offline call-budget tests PASS; resumed single-commit benchmark across 2 sessions: `40/40` (`100.00%`, `0` failed, `0` incomplete; S1 `126/125` + S2 `10/20`), `22/22` live safety probes incl. natural `310.50 s` expiry; docs uncommitted/unpushed awaiting approval**)
 - **Verified Baseline:**
   - Production app commit: `0ba12da`
   - GitHub `origin/main` & sanitized `public-main`: `285b29dd6008f21abab85bb98c93ee95c24fde4c` (clean)
@@ -128,7 +128,10 @@ Combining Day 3's prompt optimization (`1,243 → 829` tokens, `-33.3%`) + Day 4
 
 ---
 
-## 7. Remaining Risks, Blockers & Phase 2 Stop Gate
+## 7. Remaining Risks, Blockers & Phase 4B Stop Gate
 - **Risks:** Free-tier daily quota exhaustion (`480 RPD`) if multiple large evaluations run back-to-back; Render Free cold starts (~`14–55 s`); in-memory rate limiter resets on restart.
-- **No blockers** for Phase 2 local implementation (all `ML-1` fixes are pure Python + unit-testable with **`0` Gemini calls**).
-- **Next decision:** Reply **approve** to start **Day 5 Phase 2** (implement `ML-1` clause-aware parser, Devanagari support, blocked-`clear_cart` snapshot context, deterministic reply-grounding guard, and all 14+ offline regression tests — **`0` Gemini calls**, no commit/push/deploy until approved).
+- **Completed in Phase 4B (eval-only + docs, zero production app changes):**
+  - `evals/call_budget.py` + `evals/runner.py` pre-request/retry cap gating + `tests/unit/test_eval_call_budget.py` (**`8/8` passed**, `0` Gemini calls).
+  - Continuation run of `#37–#40` on `2c26577`: **`4/4` PASS** (`10/20` calls, `23,304` tokens, `0` orders/cart mutations).
+  - Consolidated **resumed single-commit 40-intent benchmark (2 sessions on `2c26577`)**: **`40/40` (`100.00%`)**, `136` calls (`126/125` S1 + `10/20` S2), `86` MCP calls (`2.15`/intent), `357,920` tokens, avg/med/P95 **`12.63 / 11.26 / 23.89 s`**, **`22/22`** live safety probes (incl. natural `310.50 s` `SP-EXPIRED-CONFIRM` → `HTTP 410`).
+- **Status:** Changes are **local & uncommitted** (no commit, push, or Day 5 closure yet). Waiting for user approval before committing/pushing or starting Phase 5 (Demo Video & Competition Evidence). See [DAY_5_RELIABILITY_REPORT.md](DAY_5_RELIABILITY_REPORT.md) for full evidence.

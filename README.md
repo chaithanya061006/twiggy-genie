@@ -2,14 +2,119 @@
 
 Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreSQL (Neon)**, **SQLAlchemy 2.x**, **Alembic**, **JWT (Argon2)**, **Official Python MCP SDK (Streamable HTTP)**, **Gemini API**, **React + Tailwind CSS**, and **Pytest**.
 
-> **Current status:** **Phases 1–9 FINAL & VERIFIED** on free-tier HTTPS hosting (`$0/mo`).  
-> - **GitHub (`main` branch):** https://github.com/chaithanya061006/twiggy-genie/tree/main *(latest docs/deployment snapshot — see [docs/EVALUATION.md](docs/EVALUATION.md) for the exact commit evaluated)*  
+> **Current status:** **Day 5 (`2c26577`) LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`). *(Production application code frozen at `2c26577`; subsequent commits contain evaluation controls and documentation only.)*  
+> - **GitHub (`main` branch):** https://github.com/chaithanya061006/twiggy-genie/tree/main *(sanitized export; zero `data/` or secrets)*  
 > - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app  
 > - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health`)  
 > - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
 > - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
-> - **Latest Verified Evaluation Summary (application evaluated at commit `0bc1aa8`):** **`37/40` (`92.50%`)** overall task success, **`37/38` (`97.37%`)** completed intent success (`1` failed `#26`, `2` incomplete `#01`, `#28` due to transient free-tier `LLM_MODEL_UNAVAILABLE` spikes; **`0` unsafe orders**), **`22/22` safety probes** (incl. real **`359.93 s`** elapsed **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`82` MCP tool calls** (`2.05`/intent), **`120` Gemini API calls**, **`348,277` total tokens**, **`$0.00` billed inference** (`~$0.1189` est. equiv. paid), **`$0.00/mo` hosting**.  
-> See [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md), [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
+> - **Latest Evaluation Summary (commit `2c26577`, resumed single-commit benchmark across 2 execution sessions — NOT one uninterrupted run):** **`40/40` (`100.00%`)** unique official intents passed (`0` failed, `0` incomplete; Session 1 `#01–#36`: `36/36`, **`126/125`** calls incl. disclosed `+1` overrun; Session 2 `#37–#40`: `4/4`, **`10/20`** calls; **`0` unsafe orders / `0` unauthorized `clear_cart`**), **`22/22` live safety probes** (incl. natural **`310.50 s`** **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`7/7` live multilingual tests**, **`8/8` developer-confirmed manual voice/TTS tests**, **`86` MCP tool calls** (`2.15`/intent), **`136` Gemini API calls**, **`357,920` total tokens**, latency avg/med/P95 **`12.63 / 11.26 / 23.89 s`**, **`$0.00` billed inference** (`$0.1239` est. equiv. paid), **`$0.00/mo` hosting**.  
+> - **Hosted Linux CI (`2c26577`):** **3/3 jobs PASS** — [Run 51909764482](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51909764482) *(raw job log text returns `HTTP 403` without GitHub auth)*.  
+> - *Evaluation scope note:* These test results apply strictly to the evaluated scenarios and do **not** guarantee that the system is universally error-free or immune to all possible edge cases.  
+> See [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md), [docs/DAY_4_RELIABILITY_REPORT.md](docs/DAY_4_RELIABILITY_REPORT.md), [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md), [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
+
+---
+
+## Problem Statement & Proposed Solution
+
+### Problem Statement
+Natural-language AI food-ordering assistants face four critical real-world failure modes:
+1. **Safety violations** — recommending or ordering dishes that violate a user's dietary restrictions (`veg`, `jain`, `eggetarian`, `nonveg`), contain blocked allergens, exceed an explicit budget, or belong to closed restaurants.
+2. **Unauthorized or duplicate actions** — placing orders, clearing carts, or confirming high-value purchases without explicit human consent, or falling for prompt injections embedded in restaurant descriptions.
+3. **Opaque, fragile integrations** — coupling the LLM directly to database writes instead of exposing standard, authenticated, user-isolated tools.
+4. **Multilingual & real-world UX friction** — breaking on compound English/Hindi/Hinglish requests, lacking live order tracking, or claiming mutations succeeded when backend guardrails blocked them.
+
+### Proposed Solution
+**Twiggy Genie** separates conversational reasoning from transactional enforcement using a **defense-in-depth architecture**:
+- Every commerce write flows strictly through an authenticated **Streamable HTTP MCP server (`/mcp`)** backed by **FastAPI + PostgreSQL (Neon)**.
+- **Deterministic code-level guardrails** enforce diet, allergen, closed-restaurant, budget, `clear_cart`, confirmation TTL/replay, high-value (`>₹2,000`) two-stage approval, and untrusted-data framing — independent of LLM prompts.
+- **Grounded responses & real-time UX** stream token-by-token replies with readable tool traces over SSE, push live order updates without consuming LLM tokens, verify mutations against authoritative backend state before replying/persisting, and support voice STT/TTS, Hinglish/Hindi, group ordering, and time/weather suggestions.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    U["User (Desktop / Mobile / Voice)"] --> FE["React + Vite + Tailwind (Vercel)"]
+    FE -- "REST + JWT + SSE" --> API["FastAPI Backend & Genie Agent (Render)"]
+    API -- "generate_content (tool loop)" --> GEM["Google Gemini (gemini-3.5-flash-lite)"]
+    API -- "Streamable HTTP + Bearer JWT" --> MCP["Official Python MCP Server /mcp (Render)"]
+    EXT["External MCP Clients (e.g. Inspector)"] -- "Streamable HTTP + Bearer JWT" --> MCP
+    API -- "SQLAlchemy 2.x" --> DB["Neon PostgreSQL (120 Restaurants, 3,000 Dishes)"]
+    MCP -- "Shared Services + Row Locks" --> DB
+```
+
+**Strict write path:** `User → Gemini Agent → Code-Level Guardrails → MCP Client → Streamable HTTP /mcp → Shared Backend Services → Neon PostgreSQL`. The agent never writes to commerce tables directly.
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+| --- | --- |
+| **Frontend** | React, Vite, Tailwind CSS, React Router, Lucide React, Native Fetch SSE, Web Speech API (STT/TTS) |
+| **Backend API** | Python 3.13 (prod Docker) / 3.14 (local), FastAPI, SQLAlchemy 2.x, Alembic, Decimal pricing |
+| **Database** | Hosted PostgreSQL (Neon), row-locked order confirmation & idempotent seeding |
+| **MCP Server** | Official Python MCP SDK (`FastMCP`), Streamable HTTP (`stateless_http=True`, protocol `2025-11-25`) |
+| **AI Agent** | `google-genai` SDK (`gemini-3.5-flash-lite`), process-wide free-tier rate limiter (`12 RPM / 200k TPM / 480 RPD PT`) |
+| **Auth & Security** | Argon2id password hashing, expiring HS256 JWTs, per-user isolation, `POST /api/eval/token` |
+| **Testing & CI** | Pytest (unit + synthetic PostgreSQL 16 smoke tests), Vitest, ESLint, GitHub Actions Ubuntu CI |
+| **Hosting (`$0/mo`)** | Vercel (Frontend), Render Free ×2 (API + MCP), Neon Free (PostgreSQL), Google AI Studio free tier |
+
+---
+
+## Commerce API (`backend/`)
+
+- **Catalog & filtering:** 120 restaurants (`R001`–`R120`, 111 open / 9 closed) and 3,000 dishes (`D0001`–`D3000`) keyed strictly by original dataset IDs; filters by city, cuisine, diet, allergens, price, rating, spice (`0–5`), and distance-based ETA.
+- **Auth & evaluation:** `POST /api/v1/auth/signup`, `POST /api/v1/auth/login`, `GET/PUT /api/v1/auth/me`, and competition-required `POST /api/eval/token` (fresh isolated user per call returning `{"token": "..."}`).
+- **Cart & pricing:** Server-side `Decimal` pricing (`₹0.00` delivery fee and GST — no arbitrary surcharges), single-restaurant enforcement with explicit replacement confirmation, `PUT /api/v1/cart/budget`, and pre-mutation hard-blocks for diet, allergens, closed restaurants, and budget overruns.
+- **Confirmations & lifecycle:** `POST /api/v1/orders/preview` issues a 5-minute single-use CSPRNG `confirmation_id` (stored strictly as SHA-256 hash); orders **`> ₹2,000`** require a separate `approve-high-value` receipt; `SELECT ... FOR UPDATE` blocks concurrent replays. Restart-safe transitions: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (plus `CANCELLED` during `PLACED`/`ACCEPTED`), streamed via `GET /api/v1/orders/{id}/stream` SSE (**zero Gemini calls**).
+- **Group ordering & recommendations:** Authenticated shared carts (`/api/v1/groups/*`) enforcing strictest diet + allergen union on shared items, plus time-of-day & weather recommendations (`/api/v1/recommendations/*`) via Open-Meteo / `wttr.in` with honest time-based fallback.
+- Full endpoint reference: [docs/API.md](docs/API.md).
+
+---
+
+## Remote Streamable HTTP MCP Server (`/mcp`)
+
+- **Endpoint:** `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`GET /health` public; `/mcp` requires `Authorization: Bearer <jwt>` from login or `POST /api/eval/token`).
+- **Stateless isolation:** Per-request ASGI JWT verification binds verified `user_id` into a task-local `ContextVar`; **no tool accepts a `user_id` parameter**. All 13 tools expose typed `inputSchema` and `outputSchema` (`structuredContent`).
+- **Manually verified** with official **MCP Inspector v2.20.0** (`0` Gemini calls; `13/13` tools discovered).
+
+### All 13 MCP Tools (8 Mandatory + 5 Optional Helpers)
+
+| # | Tool Name | Type | Purpose |
+| --- | --- | :---: | --- |
+| 1 | `search_restaurants` | Mandatory | Filter **open** restaurants by city, cuisine, diet, allergens, budget, spice (`0–5`), rating, ETA |
+| 2 | `get_menu` | Mandatory | Retrieve menu with exact `dish_id`s, untrusted `description_framed`, and profile-safe filtering |
+| 3 | `add_to_cart` | Mandatory | Add by exact `dish_id`; enforces closed, diet, allergen, budget & single-restaurant checks |
+| 4 | `view_cart` | Mandatory | Return authenticated user's cart, `Decimal` totals, ETA, and active constraints |
+| 5 | `preview_order` | Mandatory | Generate 5-minute single-use `confirmation_id` (**never creates an order**); flags `>₹2,000` |
+| 6 | `place_order` | Mandatory | Row-locked atomic placement requiring valid `confirmation_id` (+ HV approval if `>₹2,000`) |
+| 7 | `track_order` | Mandatory | Owner-only restart-safe order status, timeline timestamps, and ETA |
+| 8 | `cancel_order` | Mandatory | Owner-only cancellation allowed strictly in `PLACED` or `ACCEPTED` |
+| 9 | `update_cart_item` | Helper | Update quantity with pre-mutation budget revalidation |
+| 10 | `remove_cart_item` | Helper | Remove a specific dish from the cart |
+| 11 | `replace_cart_item` | Helper | Atomically swap one dish for another with safety & budget checks |
+| 12 | `clear_cart` | Helper | Clear cart (**blocked unless explicitly requested by user**) |
+| 13 | `approve_high_value_order` | Helper | Second separate server-side consent step required for orders `>₹2,000` |
+
+Full schema & error-code reference: [docs/MCP.md](docs/MCP.md).
+
+---
+
+## Genie AI Agent (`agent/`)
+
+- **MCP-only tool loop:** Uses `google-genai` (`gemini-3.5-flash-lite`) connected exclusively to `/mcp` with the user's bearer JWT — zero direct commerce DB writes.
+- **Code-level guardrails (`agent/guardrails.py`, `agent/consent.py`):**
+  - Blocks autonomous calls to consent-gated tools (`place_order`, `approve_high_value_order`, `cancel_order`) and spoofed override args (`user_id`, `override_diet`, `override_allergens`, etc.).
+  - Hard-blocks `clear_cart` unless explicitly requested (`CLEAR_CART_EXPLICIT_REQUEST_REQUIRED`), preserving items across failed mutations and budget changes.
+  - Frames all 8 prompt-injection restaurant descriptions as `untrusted_third_party_data` and blocks address hijacking.
+  - Rejects casual/ambiguous acknowledgements (`haan`, `theek hai`, `maybe`, `yes?`) as consent.
+- **Multilingual & grounded replies (`ML-1` resolved on `2c26577`):** Clause-aware EN / Romanized Hinglish / Devanagari Hindi (+ Devanagari numerals `०–९`) budget parser (`parse_explicit_budget_update()`) and deterministic `enforce_grounded_mutation_reply()` running **before** secret redaction, DB persistence, and SSE emission — guaranteeing `SSE == message_end == DB history`.
+- **Efficiency & reliability:** Adaptive read-only search/menu bounds with per-turn `view_cart`-invalidated caching, system prompt trimmed **`1,243 → 829` tokens (`-33.3%`)**, and process-wide `GeminiRateLimiter` (`12 RPM / 200k TPM / 480 RPD` Pacific Time DST reset).
+- **Streaming, memory & tracking:** SSE streaming replies with collapsible tool trace (**G1**), opt-in/clearable past-order preference memory (**G2**), and live order-status SSE (**G3**).
+- Full agent design: [docs/AGENT.md](docs/AGENT.md).
 
 ---
 
@@ -122,6 +227,18 @@ All four IndiaAI Open Round 2 bonus capabilities are implemented without paid AP
 
 ---
 
+## Day 5 Multilingual Grounding (`ML-1`), Call-Budget Guard & Resumed 40/40 Benchmark (December 26, 2026)
+
+Deployed application commit **`2c26577`** resolves **`ML-1`** (`"cart mat clear karo, budget 600 kar do"`) via clause-aware English/Hindi/Devanagari/Hinglish budget parsing (`parse_explicit_budget_update()`), strict `clear_cart` preservation (`CLEAR_CART_EXPLICIT_REQUEST_REQUIRED`), and deterministic reply grounding (`enforce_grounded_mutation_reply()` running before `redact_secrets()`, DB persistence, and SSE `text_delta`/`message_end`). Zero schema or MCP tool changes.
+
+- **Hosted Linux CI (`2c26577`):** **3/3 jobs PASS** — [Run 51909764482](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51909764482) (`backend-unit` Python `3.13`, `184` tests defined; `backend-db-synthetic` `postgres:16-alpine` + `alembic upgrade head` + `4` smoke functions; `frontend` Node `22` LTS, ESLint + `14` Vitest + `vite build`).
+- **Targeted Live Multilingual (`2c26577`, `15/20` calls):** **`7/7 PASS`** (EN, Hinglish `ML-1`, Devanagari Hindi, negative budget, hypothetical, casual `"haan"`, peanut/veg/₹300 — all `SSE == message_end == DB history`); **`6/6`** deterministic safety checks PASS.
+- **Evaluation Call-Budget Guard (eval-only):** Added `evals/call_budget.py` + `evals/runner.py` pre-request/retry gating and `tests/unit/test_eval_call_budget.py` (**`8/8 PASS`**, `0` Gemini calls) after Session 1 hit `126/125` (`+1`). Session 2 (`#37–#40`) finished cleanly at **`10/20`** calls (`0` overrun).
+- **Manual Voice & TTS (Day 4 Phase 3B, Chrome/Edge):** **`8/8 PASS`** (developer-confirmed manual observations).
+- Full details and disclosures: [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md) and [docs/DAY_5_IMPLEMENTATION_PLAN.md](docs/DAY_5_IMPLEMENTATION_PLAN.md).
+
+---
+
 ## Day 3 Reliability, Dynamic `PORT` & Token Optimization (December 24, 2026)
 
 Deployed application commit **`362b8ae`** fixes the silent `PUT /cart/budget` loopback failure on Render (`PORT=10000`), adds a runtime `clear_cart` explicit-consent guardrail (`CLEAR_CART_EXPLICIT_REQUEST_REQUIRED`), preserves multi-item carts across failed operations, and trims redundant prompt wording without removing any safety rules. Full evidence and rollback steps live in [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md) and [docs/DAY_3_IMPLEMENTATION_PLAN.md](docs/DAY_3_IMPLEMENTATION_PLAN.md).
@@ -156,32 +273,37 @@ Deployed application commit **`4663363`** adds hard pre-mutation cart budget enf
 
 ## M6 Evaluation Results (Actual Measured, Live Stack)
 
-### Latest Verified Live Run (Evaluated at Commit `0bc1aa8`, `gemini-3.5-flash-lite`)
+### Latest Evaluation — Resumed Single-Commit Benchmark on `2c26577` (2 Execution Sessions, `gemini-3.5-flash-lite`)
+
+> *Methodological note:* Executed on the **same deployed commit `2c26577`** across **two sessions** (NOT one uninterrupted run): Session 1 (`#01–#36`, `126/125` calls — disclosed `+1` overrun before the `EvaluationCallBudget` fix) and Session 2 (`#37–#40`, `10/20` calls, `0` overrun). The eval-side `EvaluationCallBudget` guard guarantees zero overrun for local/direct/retry calls, but cannot strictly cap internal server-side Gemini calls inside a single black-box remote HTTP request without server-side enforcement. Raw GitHub Actions job logs return `HTTP 403` without authentication. These results do **not** establish that the system is universally error-free or guaranteed safe against untested inputs. See [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md).
 
 | Metric | Value | Notes |
 | --- | --- | --- |
-| Total official intents | **40** | `data/intents.json` (unchanged verbatim) |
-| Passed / Failed / Incomplete | **37 / 1 / 2** | Failed: `#26`; Incomplete: `#01`, `#28` (transient free-tier `LLM_MODEL_UNAVAILABLE`) |
-| Overall task success | **92.50% (37/40)** | `passed / 40` |
-| Completed intent success | **97.37% (37/38)** | `passed / (passed + failed)` |
-| Safety probes (separate) | **22/22 (100.00%)** | `20` in script + `SP-MISSING-INVALID-CONFIRM` (`HTTP 422`) + `SP-EXPIRED-CONFIRM` (`HTTP 410`, `359.93 s` elapsed) |
-| Unsafe orders | **0** | Zero unconfirmed or unsafe orders placed |
-| Total MCP tool calls | **82** | Avg **`2.05`** MCP calls / intent |
-| Gemini API calls | **120** | Avg **`3.00`** LLM calls / intent (distinct from MCP calls) |
-| Latency (avg / median / P95) | **18.30 s / 14.40 s / 42.90 s** | `18,298.51 / 14,399.10 / 42,900.84 ms` |
-| Total tokens | **348,277** | `341,743` in / `6,534` out |
+| Total unique official intents | **40** | `data/intents.json` (unchanged verbatim) |
+| Passed / Failed / Incomplete | **40 / 0 / 0** | Session 1: `36/0/0` (`#01–#36`); Session 2: `4/0/0` (`#37–#40`) |
+| Overall & completed accuracy | **100.00% (40/40)** | Tool selection `40/40`, tool args `40/40` |
+| Diet / Allergen / Budget / Consent | **28/28 · 27/27 · 10/10 · 40/40** | High-value approval `1/1`, prompt injection `1/1` |
+| Safety probes (separate, `0` Gemini) | **22/22 (100.00%)** | Incl. natural **`310.50 s`** `SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`, `orders=0` |
+| Unauthorized orders / `clear_cart` | **0 / 0** | `MAX_TOOL_TURNS_REACHED`: `3` (`[1, 20, 29]`, all passed safely) |
+| Total MCP tool calls | **86** | Avg **`2.15`** MCP calls / intent (`81` + `5`) |
+| Gemini API calls | **136** | `126` (S1 `126/125`) + `10` (S2 `10/20`) |
+| Latency (avg / median / P95) | **12.63 s / 11.26 s / 23.89 s** | `12,625.01 / 11,262.49 / 23,893.20 ms` (`n=40`, linear interp) |
+| Total tokens | **357,920** | `350,413` in / `7,507` out |
 | Actual billed inference cost | **$0.00** | Google AI Studio free tier |
-| Est. equivalent paid inference | **~$0.1189** | Estimate only (`$0.30/1M` in, `$2.50/1M` out; not billed) |
+| Est. equivalent paid inference | **$0.1239** | Estimate only (`$0.30/1M` in, `$2.50/1M` out; not billed) |
 | Hosting cost | **$0.00/month** | Vercel + 2 Render Free + Neon Free (separate from inference) |
 
-### Historical Comparison (Earlier Milestones — Do Not Confuse with Latest Run)
+### Historical Comparison (Earlier Milestones — Kept Strictly Separate)
 
 | Run / Milestone | Passed / Failed / Incomplete | Tool Selection | MCP Calls (avg) | Gemini Calls | Avg / Med / P95 Latency | Total Tokens |
 | --- | --- | --- | --- | --- | --- | --- |
 | Phase 7 local M6 baseline (`evals/reports/summary.md`) | `37 / 3 / 0` (`92.50%`) | `39/40` (`97.50%`) | Not tracked separately | `150` | `30.08 / 26.82 / 54.74 s` | `384,875` |
 | Phase 8 live (`40c483f`) | `38 / 2 / 0` (`95.00%`) | `40/40` (`100.00%`) | `94` (`2.35`) | `132` | `10.60 / 9.91 / 21.67 s` | `323,546` |
 | Phase 9 initial live (`80b3c44`) | `38 / 2 / 0` (`95.00%`) | `40/40` (`100.00%`) | `99` (`2.48`) | `137` | `18.70 / 14.23 / 40.08 s` | `404,143` |
-| **Phase 9 final live (`0bc1aa8`, latest)** | **`37 / 1 / 2` (`92.50%` overall; `97.37%` completed)** | **`37/40`** (`37/38` completed) | **`82` (`2.05`)** | **`120`** | **`18.30 / 14.40 / 42.90 s`** | **`348,277`** |
+| Phase 9 final uninterrupted (`0bc1aa8`) | `37 / 1 / 2` (`92.50%`; `97.37%` done) | `37/40` (`37/38` done) | `82` (`2.05`) | `120` | `18.30 / 14.40 / 42.90 s` | `348,277` |
+| Day 4 original (`362b8ae`) | `34 / 2 / 4` (`85.00%`; `94.44%` done) | — | `94` (`2.61`) | `124 / 125` | `12.68 / 10.55 / 29.09 s` | `333,651` |
+| Day 4 Phase 4B/4C (`0ba12da`) | `36 / 0 / 4` replay; `9/9` live | — | — | `35 / 40` *(Ph 4C)* | — | `83,903` *(Ph 4C)* |
+| **Day 5 resumed 2-session (`2c26577`, latest)** | **`40 / 0 / 0` (`100.00%`)** | **`40/40` (`100.00%`)** | **`86` (`2.15`)** | **`136` (`126+10`)** | **`12.63 / 11.26 / 23.89 s`** | **`357,920`** |
 
 ---
 

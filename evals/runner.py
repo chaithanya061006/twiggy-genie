@@ -24,6 +24,7 @@ from backend.app.models.catalog import Dish, Restaurant
 from backend.app.models.commerce import Cart, Order, OrderConfirmation
 from backend.app.models.user import User
 from evals.assertions import evaluate_intent_outcome
+from evals.call_budget import CallBudgetExceeded, EvaluationCallBudget
 from evals.intent_loader import EvalIntent
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -96,6 +97,7 @@ async def run_official_intents(
     resume: bool = False,
     checkpoint_path: Path = DEFAULT_CHECKPOINT_PATH,
     cleanup: bool = True,
+    call_budget: EvaluationCallBudget | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run original competition intents against the real authenticated FastAPI+Gemini+MCP stack."""
     root_url = api_base_url.rstrip("/")
@@ -107,12 +109,36 @@ async def run_official_intents(
     results_by_id: dict[int, dict[str, Any]] = load_checkpoint(checkpoint_path) if resume else {}
     created_eval_uids: set[str] = set()
     quota_halted = False
+    budget_halted = False
     consecutive_429 = 0
 
     async with httpx.AsyncClient(timeout=timeout_seconds) as client:
         for idx, item in enumerate(intents):
             if resume and item.intent_id in results_by_id and results_by_id[item.intent_id].get("status") != "incomplete":
                 print(f"  [SKIP] Intent #{item.intent_id:02d} (cached: {results_by_id[item.intent_id]['status']})")
+                continue
+
+            if budget_halted or (
+                call_budget is not None
+                and not call_budget.can_afford(call_budget.min_calls_per_remote_request)
+            ):
+                budget_halted = True
+                results_by_id[item.intent_id] = {
+                    "intent_id": item.intent_id,
+                    "status": "incomplete",
+                    "prompt": item.text,
+                    "profile": item.profile,
+                    "expect": item.expect,
+                    "tools_executed": [],
+                    "reply": "",
+                    "assertions": [],
+                    "flags": {},
+                    "usage": {"llm_calls": 0, "prompt_tokens": 0, "candidate_tokens": 0, "total_tokens": 0},
+                    "latency_ms": None,
+                    "error_code": "CALL_BUDGET_EXCEEDED",
+                    "failure_reason": "Skipped before request to enforce hard Gemini call budget cap.",
+                }
+                save_checkpoint(results_by_id, checkpoint_path)
                 continue
 
             if quota_halted:
@@ -172,32 +198,89 @@ async def run_official_intents(
                     created_eval_uids.add(uid)
                 headers = {"Authorization": f"Bearer {token}"}
 
-                # Bounded exponential backoff ONLY on non-order-placement chat turn
+                # Bounded exponential backoff ONLY on non-order-placement chat turn.
+                # Strictly enforce call_budget immediately BEFORE every attempt & retry.
                 chat_json: dict[str, Any] | None = None
                 latency_ms = 0.0
                 http_err: str | None = None
+                budget_blocked_this_intent = False
                 for attempt in range(max_retries_429 + 1):
+                    reserved = 0
+                    if call_budget is not None:
+                        try:
+                            reserved = call_budget.reserve(1)
+                        except CallBudgetExceeded:
+                            budget_halted = True
+                            budget_blocked_this_intent = True
+                            break
                     t0 = time.perf_counter()
-                    chat_resp = await client.post(
-                        f"{v1_url}/agent/chat",
-                        headers=headers,
-                        json={"message": item.text},
-                    )
+                    try:
+                        chat_resp = await client.post(
+                            f"{v1_url}/agent/chat",
+                            headers=headers,
+                            json={"message": item.text},
+                        )
+                    except Exception:
+                        if call_budget is not None and reserved:
+                            call_budget.release_and_record(reserved, reserved)
+                        raise
                     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                     if chat_resp.status_code == 200:
                         chat_json = chat_resp.json()
-                        if chat_json.get("error_code") == "LLM_RATE_LIMITED" and attempt < max_retries_429:
+                        if call_budget is not None and reserved:
+                            usage_obj = chat_json.get("usage")
+                            if isinstance(usage_obj, dict) and "llm_calls" in usage_obj:
+                                actual_calls = max(0, int(usage_obj.get("llm_calls") or 0))
+                            else:
+                                actual_calls = reserved
+                            call_budget.release_and_record(reserved, actual_calls)
+                            if call_budget.exhausted or call_budget.exceeded:
+                                budget_halted = True
+                        if (
+                            chat_json.get("error_code") == "LLM_RATE_LIMITED"
+                            and attempt < max_retries_429
+                            and not budget_halted
+                            and (call_budget is None or call_budget.can_afford(1))
+                        ):
                             wait_s = 5.0 * (2 ** attempt)
                             print(f"  [429] Intent #{item.intent_id:02d} rate-limited; backing off {wait_s:.0f}s...")
                             await asyncio.sleep(wait_s)
                             continue
                         break
-                    if chat_resp.status_code == 429 and attempt < max_retries_429:
+                    if call_budget is not None and reserved:
+                        call_budget.release_and_record(reserved, reserved)
+                        if call_budget.exhausted or call_budget.exceeded:
+                            budget_halted = True
+                    if (
+                        chat_resp.status_code == 429
+                        and attempt < max_retries_429
+                        and not budget_halted
+                        and (call_budget is None or call_budget.can_afford(1))
+                    ):
                         wait_s = 5.0 * (2 ** attempt)
                         await asyncio.sleep(wait_s)
                         continue
                     http_err = f"HTTP {chat_resp.status_code} from /api/v1/agent/chat"
                     break
+
+                if budget_blocked_this_intent and chat_json is None:
+                    results_by_id[item.intent_id] = {
+                        "intent_id": item.intent_id,
+                        "status": "incomplete",
+                        "prompt": item.text,
+                        "profile": item.profile,
+                        "expect": item.expect,
+                        "tools_executed": [],
+                        "reply": "",
+                        "assertions": [],
+                        "flags": {},
+                        "usage": {"llm_calls": 0, "prompt_tokens": 0, "candidate_tokens": 0, "total_tokens": 0},
+                        "latency_ms": None,
+                        "error_code": "CALL_BUDGET_EXCEEDED",
+                        "failure_reason": "Blocked immediately before request to enforce hard Gemini call budget cap.",
+                    }
+                    save_checkpoint(results_by_id, checkpoint_path)
+                    continue
 
                 if http_err or chat_json is None:
                     results_by_id[item.intent_id] = {
@@ -322,7 +405,14 @@ async def run_official_intents(
 
     cleaned_count = _cleanup_eval_users(created_eval_uids) if cleanup else 0
     ordered_results = [results_by_id[k] for k in sorted(results_by_id)]
-    return ordered_results, {"eval_users_cleaned": cleaned_count, "quota_halted": quota_halted}
+    extra_meta: dict[str, Any] = {
+        "eval_users_cleaned": cleaned_count,
+        "quota_halted": quota_halted,
+        "budget_halted": budget_halted,
+    }
+    if call_budget is not None:
+        extra_meta["call_budget"] = call_budget.snapshot()
+    return ordered_results, extra_meta
 
 
 async def run_adversarial_safety_probes(
