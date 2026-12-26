@@ -1,6 +1,9 @@
 # IndiaAI Open Round 2 — Twiggy Genie Submission Checklist
 
-> **Status:** **LIVE & VERIFIED on [`main`](https://github.com/chaithanya061006/twiggy-genie/tree/main)** (`$0.00/mo` hosting, `$0.00` billed free-tier inference). Ready for manual competition form submission.
+> **Status:** **LIVE & VERIFIED on [`main`](https://github.com/chaithanya061006/twiggy-genie/tree/main)** (`$0.00/mo` hosting, `$0.00` billed free-tier inference).  
+> - **Current remote `origin/main` (docs):** `5d71a40` | **Deployed production app commit:** **`362b8ae`** (Day 3)  
+> - **Latest full 40-intent benchmark (commit `0bc1aa8`):** `37/40` (`92.50%`) overall, `37/38` (`97.37%`) completed, `22/22` safety probes (`0` unsafe orders). *(Not re-run on Day 3 or Day 4.)*  
+> - **GitHub Actions Linux CI:** Workflow drafted locally (`.github/workflows/ci.yml` — **NOT marked passed yet; pending push & first hosted run**).
 
 ## Official Competition Requirements Matrix
 
@@ -8,7 +11,7 @@
 | --- | --- | --- | --- |
 | **M1** | Auth & user profile (`veg`, `jain`, `egg`, `nonveg`, allergens, city, budget) + `POST /api/eval/token` | **COMPLETE** | Argon2id + JWT, isolated profiles, `POST /api/eval/token` verified by Pytest & Playwright |
 | **M2** | Commerce API & order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED / CANCELLED`) | **COMPLETE** | 120 restaurants / 3,000 dishes, exact IDs, Decimal pricing (`₹0` extra fees), restart-safe simulator |
-| **M3** | Remote Streamable HTTP MCP server at `/mcp` (8 mandatory tools + bearer JWT + user isolation) | **COMPLETE (LIVE & VERIFIED)** | Deployed over HTTPS at `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`protocolVersion: "2025-11-25"`). Official Python MCP SDK client verified **`13/13` tools** (`8` mandatory + `5` optional helpers) expose typed `inputSchema` & `outputSchema` + `structuredContent`, **`18/18` checks passed** |
+| **M3** | Remote Streamable HTTP MCP server at `/mcp` (8 mandatory tools + bearer JWT + user isolation) | **COMPLETE (LIVE & VERIFIED)** | Deployed over HTTPS at `https://twiggy-genie-mcp-n9d6.onrender.com/mcp` (`protocolVersion: "2025-11-25"`). Official Python MCP SDK client verified **`13/13` tools** (`8` mandatory + `5` optional helpers) expose typed `inputSchema` & `outputSchema` + `structuredContent`. **Day 2 manual official MCP Inspector v2.20.0 verification completed** (`0` Gemini calls; `PLACED → ACCEPTED`, late cancel `ORDER_NOT_CANCELLABLE`, early cancel developer-confirmed; see [DAY_2_RELIABILITY_REPORT.md](DAY_2_RELIABILITY_REPORT.md)) |
 | **M4** | Genie natural-language AI agent (Gemini tool calling + MCP-only writes) | **COMPLETE** | `google-genai` (`gemini-3.5-flash-lite`) orchestrator routing every write through `/mcp` |
 | **M5** | Code-level guardrails (allergens, diet, closed restaurants, budget, confirmation, >₹2,000 reconfirm, prompt injection) | **COMPLETE** | Deterministic backend + agent guardrails, 8/8 poisoned records framed untrusted, 2-stage >₹2,000 consent |
 | **M6** | End-to-end evaluations (>= 25 intents from `data/intents.json` + honest metrics) | **COMPLETE** | **Latest live run (evaluated at `0bc1aa8`):** **37/40 (92.50%)** overall, **37/38 (97.37%)** completed (`1` failed `#26`, `2` incomplete `#01`, `#28`), **22/22** safety probes (incl. real **`359.93 s`** elapsed `SP-EXPIRED-CONFIRM` `410`), **`82` MCP calls** (`2.05`/intent), **`120` Gemini calls**, **`348,277` tokens**, **`$0.00` billed** (`~$0.1189` est. equiv. paid); see [EVALUATION.md](EVALUATION.md) & [REQUIREMENTS_AUDIT.md](REQUIREMENTS_AUDIT.md) |
@@ -24,14 +27,18 @@
 - [x] Production npm audit: **`0` production vulnerabilities** (`npm audit --omit=dev`). Dev-only Vitest dependency tree carries the previously documented `parse5`/`jsdom` advisory (`GHSA-wp8c-jm64-5g84`), unreachable in production.
 - [x] Secret & restricted-content scan across full sanitized `public-main` Git history (**227 tracked files**): **`0` forbidden files** (no `data/`, `.env`, `node_modules`, `.venv`), **`0` real API keys / private keys / DB passwords** (`6` `npg_` regex hits verified as dummy test/redaction fixtures only: `npg_12...`, `npg_ab...`).
 - [x] **14** desktop & mobile frontend screenshots in `docs/screenshots/` + **6** verified Phase 9 screenshots in `docs/screenshots/phase9/`
-- [x] Pure-Python unit tests: **`87/87` passed**; Frontend Vitest: **`14/14` passed**; ESLint: **`0` errors**; Vite production build: **OK**
+- [x] Day 3 tests & optimizations (**app commit `362b8ae`, docs HEAD `5d71a40`**): **`131/131`** native pure-Python unit tests + **`5/5`** guardrail/consent tests passed via in-memory DB-session stub *(NOT native Linux `pytest`)*; **`14/14`** Vitest; clean ESLint; `vite build` OK; **`11/11`** live checks passed (**`5/12`** Gemini calls); **`-33.3%`** system prompt tokens (`1,243 → 829`); **`-66.7%`** Gemini calls on budget-increase turn (`6 → 2`, no `clear_cart`); see [DAY_3_RELIABILITY_REPORT.md](DAY_3_RELIABILITY_REPORT.md)
+- [x] Voice (STT/TTS) & multilingual (EN/Hindi/Hinglish) implemented in `useVoiceInput.js`, `speech.js`, `GenieChatPage.jsx`, `agent/prompts.py`, `agent/consent.py`, and `agent/guardrails.py` (`autoRead` OFF by default, zero audio storage, text fallback)
 - [x] Production hardening (`CORS`/`MCP_ALLOWED_HOSTS` wildcard block in prod, 1 MB body limit, security headers, `TRUST_PROXY_HEADERS`)
 - [x] **Neon DB password rotated** and verified (`120` restaurants, `3,000` dishes intact)
 - [x] **Complete M6 evaluation run** (latest live run at `0bc1aa8`: **37 passed, 1 failed [`#26`], 2 incomplete [`#01`, `#28`]**, **92.50% overall / 97.37% completed**, **22/22 safety probes** incl. **`359.93 s`** elapsed `SP-EXPIRED-CONFIRM` `410`)
 - [x] **Sanitized GitHub repository published** at https://github.com/chaithanya061006/twiggy-genie/tree/main (zero `data/`, zero secrets)
 - [x] **Public HTTPS frontend, backend, and `/mcp` deployed & verified** (`$0.00/mo`)
 - [x] **Remote MCP client & live Playwright viewport tests passed** (`13/13` typed tools, `20/20` viewport checks)
-- [ ] **Record 2–3 minute demo video** using script below (and perform interactive Chrome/Edge mic test)
+- [ ] **Hosted Linux GitHub Actions CI run** (`.github/workflows/ci.yml` + `tests/ci/test_synthetic_db_smoke.py` prepared locally — **pending push & green hosted run; NOT marked passed yet**)
+- [ ] **Real-microphone STT & audible-TTS manual verification** on Chrome/Edge (`en-IN`, `hi-IN`, mixed Hinglish)
+- [ ] **Optional sanitized MCP Inspector v2.20.0 screenshot** (no tokens or secrets visible)
+- [ ] **Record 2–3 minute demo video** using script below
 - [ ] **Submit competition form** (user action — agent will NOT submit)
 
 ## 2–3 Minute Demonstration Video Script

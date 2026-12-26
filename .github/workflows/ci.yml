@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-unit:
+    name: Backend Unit Tests (Native Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: test
+      DEBUG: "false"
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci
+      JWT_SECRET_KEY: ci-only-dummy-secret-key-at-least-32-chars-long
+      GEMINI_API_KEY: ""
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13 (matches production Dockerfile)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run all native unit tests (including guardrail & consent suite)
+        run: pytest --noconftest tests/unit/ -v
+
+  backend-db-synthetic:
+    name: Backend Migrations & Synthetic DB Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: twiggy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci -d twiggy_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      APP_ENV: test
+      DEBUG: "false"
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/twiggy_ci
+      JWT_SECRET_KEY: ci-only-dummy-secret-key-at-least-32-chars-long
+      GEMINI_API_KEY: ""
+      CORS_ORIGINS: http://127.0.0.1:5173
+      MCP_ALLOWED_HOSTS: 127.0.0.1:*,localhost:*
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13 (matches production Dockerfile)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Apply Alembic migrations
+        run: |
+          alembic upgrade head
+          alembic current
+
+      - name: Run synthetic PostgreSQL smoke tests
+        run: pytest --noconftest tests/ci/test_synthetic_db_smoke.py -v
+
+  frontend:
+    name: Frontend Lint, Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22 (LTS, required by Vitest 5.x)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Vitest unit tests
+        run: npm test
+
+      - name: Run production build
+        run: npm run build
