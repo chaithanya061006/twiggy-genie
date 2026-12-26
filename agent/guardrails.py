@@ -77,9 +77,12 @@ def redact_secrets(text: str) -> str:
     return redacted
 
 
+_QUOTED_SPAN_RE = re.compile(r'["“][^"”]*["”]|[\'‘][^\'’]*[\'’]')
+
 _CLEAR_CART_DISQUALIFIERS_RE = re.compile(
     r"(\?|\b(?:do\s+not|don't|dont|never|no|not|can't|cannot|can\s+i|should\s+i|"
-    r"what\s+if|if\s+i|suppose|maybe|perhaps|nahi|nahin|mat|agar|shayad)\b)",
+    r"what\s+if|if\s+i|suppose|maybe|perhaps|nahi|nahin|mat|agar|shayad|kya)\b"
+    r"|मत|नहीं|अगर|यदि|शायद|क्या)",
     re.IGNORECASE,
 )
 
@@ -95,13 +98,20 @@ _CLEAR_CART_EXPLICIT_RE = re.compile(
 
 
 def user_explicitly_requested_clear_cart(user_message: str | None) -> bool:
-    """Return True only when the user unambiguously asked to empty/clear the cart."""
+    """Return True only when the user unambiguously asked to empty/clear the cart.
+
+    Strips quoted spans first so quoted examples never authorize destructive clears.
+    """
     if not user_message or not user_message.strip():
         return False
-    text = user_message.strip()
-    if _CLEAR_CART_DISQUALIFIERS_RE.search(text):
+    # Check qualifiers on the raw message first, then strip quoted text before matching intent
+    raw = user_message.strip()
+    if _CLEAR_CART_DISQUALIFIERS_RE.search(raw):
         return False
-    return bool(_CLEAR_CART_EXPLICIT_RE.search(text))
+    unquoted = _QUOTED_SPAN_RE.sub(" ", raw).strip()
+    if not unquoted:
+        return False
+    return bool(_CLEAR_CART_EXPLICIT_RE.search(unquoted))
 
 
 def sanitize_and_validate_tool_call(

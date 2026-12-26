@@ -138,19 +138,141 @@ def _classify_gemini_error(exc: Exception) -> tuple[str, str]:
     return "AGENT_ERROR", "I hit an unexpected issue while handling that request. Please try again."
 
 
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_QUOTED_TEXT_RE = re.compile(r'["“][^"”]*["”]|[\'‘][^\'’]*[\'’]')
+_CLAUSE_SPLIT_RE = re.compile(
+    r"[,;।\.]+|\b(?:aur|and|but|lekin|par|magar|however)\b|और|लेकिन|पर|मगर",
+    re.I,
+)
+
+# Whole-message hypothetical, conditional, or informational qualifiers that disqualify mutations.
+# Note: polite direct commands like "Could you increase my budget to 600?" and
+# "Can you set my budget to 600?" are handled explicitly below.
+_POLITE_BUDGET_REQUEST_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:can|could|would)\s+you\s+(?:please\s+)?"
+    r"(?:increase|raise|bump|update|change|set)\s+(?:my\s+|the\s+)?(?:cart\s+)?budget\s+to\s+"
+    r"(?:₹|rs\.?|inr)?\s*(\d{2,6})\s*\??\s*$",
+    re.I,
+)
+
+_BUDGET_GLOBAL_DISQUALIFIERS_RE = re.compile(
+    r"(?:\?|\b(?:what\s+if|if\s+i|if\s+we|if\s+my|if\s+the|suppose|assuming|"
+    r"can\s+i|may\s+i|should\s+i|could\s+i|would\s+i|could|would|should|"
+    r"maybe|perhaps|might|possibly|agar|shayad|shayed|kya)\b"
+    r"|अगर|यदि|शायद|क्या)",
+    re.I,
+)
+
+# Clause-level negation / past-tense qualifiers (evaluated ONLY within a budget clause so
+# negation in an unrelated clause like 'cart mat clear karo' never blocks 'budget 600 kar do').
+_BUDGET_CLAUSE_NEGATION_RE = re.compile(
+    r"(?:\b(?:do\s+not|don'?t|dont|never|no|not|cannot|can'?t|won'?t|wouldn'?t|shouldn'?t|"
+    r"was|were|nahi|nahin|mat)\b|मत|नहीं|न(?=\s|$))",
+    re.I,
+)
+
 _EXPLICIT_BUDGET_INCREASE_RE = re.compile(
     r"(?:\b(?:increase|raise|bump|update|change|set|make|allow|extend)\b.{0,28}?\bbudget\b[^0-9]{0,18}?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b)"
-    r"|(?:\bbudget\b[^0-9]{0,18}?(?:to|at|=|:)?\s*(?:₹|rs\.?|inr)?\s*(\d{2,6})\b\s*(?:kar\s*do|karo|rakh\s*do|rupees|rs\.?|inr)?)",
+    r"|(?:\bbudget\b[^0-9]{0,18}?(?:to|at|=|:)?\s*(?:₹|rs\.?|inr)?\s*(\d{2,6})\b\s*(?:kar\s*do|karo|karna|rakh\s*do|rupees|rs\.?|inr)?)"
+    r"|(?:बजट[^0-9]{0,18}?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?:\s*(?:रुपये|रुपए|₹))?\s*(?:कर\s*दो|करो|रख\s*दो|बढ़ा\s*दो|बढ़ाओ)?)",
+    re.I,
+)
+
+_NEGATED_SENTENCE_RE = re.compile(
+    r"(?:\b(?:not|wasn'?t|weren'?t|isn'?t|couldn'?t|could\s+not|cannot|can'?t|didn'?t|did\s+not|"
+    r"never|unable|failed|nahi|nahin|mat)\b|नहीं|मत)",
+    re.I,
+)
+
+_FALSE_CART_CLEARED_RE = re.compile(
+    r"(?:\bcart\s+(?:has\s+been|was|is)\s+(?:now\s+)?(?:cleared|emptied|empty)\b"
+    r"|\bcleared\s+(?:your|the)\s+cart\b"
+    r"|\bcart\s+(?:pehle\s+se\s+(?:hi\s+)?)?khali\s+hai\b"
+    r"|\bcart\s+clear\s+kar\s+diya\b"
+    r"|कार्ट\s*(?:पहले\s+से\s+(?:ही\s+)?)?खाली\s+है)",
+    re.I,
+)
+
+_FALSE_BUDGET_UPDATED_RE = re.compile(
+    r"(?:\b(?:updated|set|changed|increased|raised|bumped)\s+(?:your|the)\s+(?:cart\s+)?budget\b"
+    r"|\bbudget\b[^.\n]{0,36}?(?:set|updated|increased|raised|changed|kar\s+diya|badha\s+diya|ho\s+gaya)\b"
+    r"|बजट[^।\n]{0,36}?(?:कर\s+दिया|बढ़ा\s+दिया|सेट\s+कर\s+दिया|अपडेट\s+कर\s+दिया))",
     re.I,
 )
 
 
-_BUDGET_DISQUALIFIERS_RE = re.compile(
-    r"(?:\?|\b(?:do\s+not|don'?t|never|no|not|cannot|can'?t|won'?t|wouldn'?t|shouldn'?t|"
-    r"could|would|should|can\s+i|may\s+i|what\s+if|suppose|if\s+my|if\s+the|maybe|perhaps|"
-    r"might|possibly|was|were|nahi|nahin|mat|agar|shayad|shayed)\b)",
-    re.I,
-)
+def _has_affirmative_match(text: str, pattern: re.Pattern[str]) -> bool:
+    """Return True only if pattern matches in a clause/sentence WITHOUT negation."""
+    for seg in re.split(r"[.!?\n।;]+", text):
+        s = seg.strip()
+        if not s or not pattern.search(s):
+            continue
+        if _NEGATED_SENTENCE_RE.search(s):
+            continue
+        return True
+    return False
+
+
+def _normalize_unquoted_text(message: str) -> str:
+    """Convert Devanagari numerals to ASCII and remove quoted spans safely."""
+    normalized = (message or "").strip().translate(_DEVANAGARI_DIGITS)
+    return _QUOTED_TEXT_RE.sub(" ", normalized).strip()
+
+
+def enforce_grounded_mutation_reply(
+    reply: str,
+    *,
+    requested_budget_inr: int | None = None,
+    budget_sync_attempted: bool = False,
+    budget_sync_succeeded: bool = False,
+    authoritative_budget_inr: int | None = None,
+    clear_cart_blocked: bool = False,
+    cart_actually_cleared: bool = False,
+    authoritative_cart_item_count: int | None = None,
+) -> str:
+    """Deterministically prevent hallucinated cart-clear or budget-update claims.
+
+    Only intervenes when assistant prose contradicts authoritative per-turn backend state.
+    Never invents backend numbers when counts/budgets are unavailable.
+    """
+    text = (reply or "").strip()
+    false_cart_claim = (
+        clear_cart_blocked
+        and not cart_actually_cleared
+        and _has_affirmative_match(text, _FALSE_CART_CLEARED_RE)
+    )
+    false_budget_claim = (
+        not budget_sync_succeeded
+        and _has_affirmative_match(text, _FALSE_BUDGET_UPDATED_RE)
+    )
+
+    if not false_cart_claim and not false_budget_claim:
+        return text
+
+    parts: list[str] = []
+    if clear_cart_blocked and not cart_actually_cleared:
+        if authoritative_cart_item_count is not None:
+            parts.append(
+                f"Your cart was NOT cleared and still has {authoritative_cart_item_count} item(s)."
+            )
+        else:
+            parts.append(
+                "Your cart was NOT cleared — your existing cart items remain intact."
+            )
+    if budget_sync_succeeded and authoritative_budget_inr is not None:
+        parts.append(f"Your active cart budget has been updated to ₹{authoritative_budget_inr}.")
+    elif false_budget_claim or (budget_sync_attempted and not budget_sync_succeeded):
+        if authoritative_budget_inr is not None:
+            parts.append(
+                f"Your budget was NOT updated and remains ₹{authoritative_budget_inr}."
+            )
+        elif requested_budget_inr is not None:
+            parts.append(
+                f"Your budget was NOT updated to ₹{requested_budget_inr}."
+            )
+        else:
+            parts.append("Your budget was NOT changed.")
+    return " ".join(parts)
 
 
 async def sync_cart_budget_via_api(
@@ -243,20 +365,52 @@ async def sync_cart_budget_via_api(
 
 
 def parse_explicit_budget_update(message: str) -> int | None:
-    """Detect an unambiguous, affirmative user request to set/raise their active cart budget."""
-    cleaned = (message or "").strip()
-    if not cleaned or _BUDGET_DISQUALIFIERS_RE.search(cleaned):
+    """Detect an unambiguous, affirmative user request to set/raise their active cart budget.
+
+    Clause-aware across English, Romanized Hinglish, and Hindi (Devanagari + Arabic numerals):
+    - Negation in an unrelated clause (e.g., 'cart mat clear karo, budget 600 kar do') does NOT
+      disqualify an independent affirmative budget clause.
+    - Quoted instructions, questions, hypotheticals, contradictions, and multiple conflicting
+      budget amounts always return None.
+    """
+    unquoted = _normalize_unquoted_text(message)
+    if not unquoted:
         return None
-    m = _EXPLICIT_BUDGET_INCREASE_RE.search(cleaned)
-    if not m:
+    # Allow unambiguous polite direct commands ("Could you increase my budget to 600?")
+    polite = _POLITE_BUDGET_REQUEST_RE.match(unquoted)
+    if polite:
+        val = int(polite.group(1))
+        return val if 50 <= val <= 100_000 else None
+    if _BUDGET_GLOBAL_DISQUALIFIERS_RE.search(unquoted):
         return None
-    raw = m.group(1) or m.group(2)
-    if not raw:
+
+    positive_amounts: list[int] = []
+    has_negated_budget_clause = False
+
+    for clause in _CLAUSE_SPLIT_RE.split(unquoted):
+        part = clause.strip()
+        if not part:
+            continue
+        m = _EXPLICIT_BUDGET_INCREASE_RE.search(part)
+        if not m:
+            continue
+        if _BUDGET_CLAUSE_NEGATION_RE.search(part):
+            has_negated_budget_clause = True
+            continue
+        raw = m.group(1) or m.group(2) or m.group(3)
+        if not raw:
+            continue
+        val = int(raw)
+        if 50 <= val <= 100_000:
+            positive_amounts.append(val)
+
+    # Reject contradictions (positive + negated budget clauses) or ambiguous distinct amounts
+    if has_negated_budget_clause or not positive_amounts:
         return None
-    val = int(raw)
-    if 50 <= val <= 100_000:
-        return val
-    return None
+    unique_amounts = set(positive_amounts)
+    if len(unique_amounts) != 1:
+        return None
+    return next(iter(unique_amounts))
 
 
 def _default_gemini_client_factory(config: AgentConfig) -> Any:
@@ -639,6 +793,13 @@ class TwiggyGenieOrchestrator:
         search_call_count = 0
         empty_search_count = 0
         menu_probe_count = 0
+        # Authoritative per-turn mutation facts for deterministic reply grounding (ML-1)
+        budget_sync_attempted = False
+        budget_sync_succeeded = False
+        clear_cart_blocked = False
+        cart_actually_cleared = False
+        authoritative_budget: int | None = None
+        authoritative_cart_items: int | None = None
 
         # Handle explicit user request to raise/set their active cart budget (NEVER from LLM/tools)
         # MUST run BEFORE build_system_instruction so the prompt reflects the updated budget.
@@ -685,6 +846,7 @@ class TwiggyGenieOrchestrator:
                     emitted_events,
                 )
 
+            budget_sync_attempted = True
             api_base = get_settings().resolved_backend_api_base_url
             synced, sync_err_code, sync_msg = await sync_cart_budget_via_api(
                 api_base=api_base,
@@ -733,6 +895,8 @@ class TwiggyGenieOrchestrator:
                     emitted_events,
                 )
 
+            budget_sync_succeeded = True
+            authoritative_budget = explicit_budget
             prefs_copy = dict(conv.preferences_json or {})
             prefs_copy["temp_budget_inr"] = explicit_budget
             conv.preferences_json = prefs_copy
@@ -886,10 +1050,27 @@ class TwiggyGenieOrchestrator:
                                     error_code=decision.code,
                                 )
                             )
+                            blocked_payload: dict[str, Any] = {
+                                "error": decision.code,
+                                "message": decision.reason,
+                            }
+                            if decision.code == "CLEAR_CART_EXPLICIT_REQUEST_REQUIRED":
+                                clear_cart_blocked = True
+                                blocked_payload["cart_modified"] = False
+                                if authoritative_budget is not None or turn_budget_cap is not None:
+                                    blocked_payload["effective_budget_inr"] = (
+                                        authoritative_budget if authoritative_budget is not None else turn_budget_cap
+                                    )
+                                if authoritative_cart_items is not None:
+                                    blocked_payload["cart_item_count"] = authoritative_cart_items
+                                blocked_payload["instruction"] = (
+                                    "Cart was NOT cleared and existing items remain intact. "
+                                    "Do NOT claim the cart is empty."
+                                )
                             func_response_parts.append(
                                 types.Part.from_function_response(
                                     name=t_name,
-                                    response={"error": decision.code, "message": decision.reason},
+                                    response=blocked_payload,
                                 )
                             )
                             continue
@@ -1079,6 +1260,12 @@ class TwiggyGenieOrchestrator:
                             "clear_cart",
                         }:
                             cards.cart = res
+                            if isinstance(res.get("effective_budget_inr"), int):
+                                authoritative_budget = res["effective_budget_inr"]
+                            if isinstance(res.get("items"), list):
+                                authoritative_cart_items = len(res["items"])
+                            if t_name == "clear_cart":
+                                cart_actually_cleared = True
                             emitted_events.append(("cart_updated", {"cart": res}))
                             # Any cart edit invalidates pending confirmation in conversation memory too
                             if t_name != "view_cart":
@@ -1192,6 +1379,18 @@ class TwiggyGenieOrchestrator:
                 "Could you share a bit more detail — such as cuisine, dish, spice level, or budget?"
             )
 
+        final_reply = enforce_grounded_mutation_reply(
+            final_reply,
+            requested_budget_inr=explicit_budget,
+            budget_sync_attempted=budget_sync_attempted,
+            budget_sync_succeeded=budget_sync_succeeded,
+            authoritative_budget_inr=(
+                authoritative_budget if authoritative_budget is not None else turn_budget_cap
+            ),
+            clear_cart_blocked=clear_cart_blocked,
+            cart_actually_cleared=cart_actually_cleared,
+            authoritative_cart_item_count=authoritative_cart_items,
+        )
         safe_reply = redact_secrets(final_reply)
         conv.pending_action_json = pending_action
         conv.usage_json = merge_usage(conv.usage_json or {}, usage_total)
