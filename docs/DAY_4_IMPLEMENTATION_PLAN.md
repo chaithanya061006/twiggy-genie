@@ -1,7 +1,7 @@
 # Twiggy Genie — Day 4 Implementation Plan
 
 - **Date:** December 26, 2026
-- **Phase:** Day 4, Phase 4B complete locally (**Evaluator fix + adaptive read-only search/menu bounds verified offline with `144/144` unit tests & `0` Gemini calls — NO commits, NO pushes, NO deploys; awaiting approval for targeted live verification**)
+- **Phase:** Day 4 **CLOSED** (`0ba12da` live & CI-verified; final Day 4 docs published; **Day 5 priority bug `ML-1` logged — do NOT begin Day 5 automatically**)
 - **Last Confirmed Baseline:**
   - GitHub `origin/main`: `fc28708` (CI & docs) / `362b8ae` (production app code)
   - Local private `main`: `22464a8` (clean, **never pushed**)
@@ -175,4 +175,4 @@ Based on the last verified live run (`0bc1aa8`: `120` calls, `341,743` in / `6,5
 
 ## 11. Phase 4B — Evaluator Correction & Agent Efficiency Optimization (`0` Gemini Calls)
 Full analysis, offline replay table (`34/36` original vs `36/36` corrected), local test results (`144/144` pure-Python + `14/14` Vitest), and the targeted live verification plan (`~28–38` Gemini calls, `~73k–101k` tokens, `0` calls for natural 5-min `SP-EXPIRED-CONFIRM`) are documented in [DAY_4_RELIABILITY_REPORT.md](DAY_4_RELIABILITY_REPORT.md).
-- **Status:** Local edits verified; **NOT** committed, pushed, or deployed yet. Awaiting explicit approval to deploy Phase 4B and execute targeted live verification.
+- **Status:** Day 4 **COMPLETED**. Deployed and verified in Phase 4C (`0ba12da`). See [DAY_4_RELIABILITY_REPORT.md](DAY_4_RELIABILITY_REPORT.md) §7 for hosted CI [Run 51906348653](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51906348653), targeted live `9/9` pass, efficiency comparison (`21 → 13` calls, `60,282 → 32,254` tokens, `0` `MAX_TOOL_TURNS_REACHED`), natural `310.47 s` `SP-EXPIRED-CONFIRM` `410`, `6/6` deterministic spot checks, `ML-2` PASS, explicitly labelled mixed-run coverage (`34/40` original, `36/40` offline replay, `9/9` live = 40 unique intents across mixed runs), and unresolved high-priority **Day 5 bug `ML-1`** (`"cart mat clear karo, budget 600 kar do"` — cart preserved & `clear_cart` blocked, budget stayed `400`, assistant falsely claimed cart empty / budget `600`).

@@ -1,9 +1,13 @@
 # IndiaAI Open Round 2 — Twiggy Genie Submission Checklist
 
 > **Status:** **LIVE & VERIFIED on [`main`](https://github.com/chaithanya061006/twiggy-genie/tree/main)** (`$0.00/mo` hosting, `$0.00` billed free-tier inference).  
-> > - **Current remote `origin/main`:** `fc28708` (CI & docs) | **Deployed production app commit:** **`362b8ae`** (Day 3)  
-> - **Latest full 40-intent benchmark (commit `0bc1aa8`):** `37/40` (`92.50%`) overall, `37/38` (`97.37%`) completed, `22/22` safety probes (`0` unsafe orders). *(Not re-run on Day 3 or Day 4.)*  
-> - **GitHub Actions Linux CI:** **PASSED** on commit `fc28708` — [Run 51901480035](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51901480035) (`backend-unit` `30.0s`, `backend-db-synthetic` `38.0s`, `frontend` `15.0s`).
+> > - **Current remote `origin/main` & deployed app commit:** **`0ba12da`** (Day 4 Phase 4B/4C; `0` schema/MCP changes)  
+> - **Hosted GitHub Actions Linux CI (`0ba12da`):** **3/3 jobs PASS** — [Run 51906348653](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51906348653) (`backend-unit` `29.0s`, `backend-db-synthetic` `37.0s`, `frontend` `19.0s`).  
+> - **Evaluation summary (kept strictly separate — NOT a fresh single-commit `40/40` run on `0ba12da`):**  
+>   - Prior full benchmark (`0bc1aa8`): `37/40` (`92.50%`) overall, `37/38` (`97.37%`) completed, `22/22` safety probes.  
+>   - Original Day 4 benchmark (`362b8ae`): `34/36` attempted (`34/40`), `21/21` live safety probes.  
+>   - Corrected offline replay (`362b8ae` recordings): `36/36` attempted (`36/40`).  
+>   - **Phase 4C targeted live (`0ba12da`, `35/40` calls, `83,903` tokens):** **`9/9` PASS** (`#37–#40`, `#05`, `#20`, `#29`, `#17`, `#31`), `#05+#20+#29` **`-38.1%` calls (`21→13`) / `-46.5%` tokens (`60,282→32,254`)**, `MAX_TOOL_TURNS_REACHED` `3/3 → 0/3`, natural `SP-EXPIRED-CONFIRM` **`310.47 s` → `HTTP 410` (`0` orders)**, `6/6` deterministic spot checks PASS, `ML-2` `"haan"` PASS (`orders=0`). **Unresolved Day 5 high-priority bug `ML-1`:** `"cart mat clear karo, budget 600 kar do"` preserved cart & blocked `clear_cart`, but budget stayed `400` and assistant prose inaccurately claimed cart empty / budget `600`. See [DAY_4_RELIABILITY_REPORT.md](DAY_4_RELIABILITY_REPORT.md).
 
 ## Official Competition Requirements Matrix
 
