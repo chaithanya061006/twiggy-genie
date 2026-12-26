@@ -1,11 +1,11 @@
 # Twiggy Genie — Day 4 Implementation Plan
 
 - **Date:** December 26, 2026
-- **Phase:** Day 4, Phase 2 complete locally (**`.github/workflows/ci.yml`, `tests/ci/test_synthetic_db_smoke.py`, and updated `docs/SUBMISSION_CHECKLIST.md` ready for review — NO commits, NO pushes, NO deploys, `0` Gemini generation calls**)
+- **Phase:** Day 4, Phase 4B complete locally (**Evaluator fix + adaptive read-only search/menu bounds verified offline with `144/144` unit tests & `0` Gemini calls — NO commits, NO pushes, NO deploys; awaiting approval for targeted live verification**)
 - **Last Confirmed Baseline:**
-  - GitHub `origin/main`: `5d71a40` (docs) / `362b8ae` (production app code)
-  - Local private `main`: `90c96e2` (clean, **never pushed**)
-  - Sanitized `public-main`: `5d71a40` (clean)
+  - GitHub `origin/main`: `fc28708` (CI & docs) / `362b8ae` (production app code)
+  - Local private `main`: `22464a8` (clean, **never pushed**)
+  - Sanitized `public-main`: `fc28708` (clean)
 - **Live Services:** Vercel Frontend + Render API + Render Streamable HTTP MCP + Neon PostgreSQL (`120` restaurants, `3,000` dishes)
 - **Model:** `gemini-3.5-flash-lite` (Google AI Studio free tier; paid billing **NOT** enabled)
 
@@ -151,4 +151,28 @@ Based on the last verified live run (`0bc1aa8`: `120` calls, `341,743` in / `6,5
 - **Created:** `tests/ci/test_synthetic_db_smoke.py` (self-contained `S001`/`S002` + `SD001`–`SD005` fixtures covering JWT auth, `.local` eval token, veg/allergen/closed blocks, budget/cart preservation, `PROFILE_BUDGET_LIMIT`, confirmation invalidation, replay prevention, `>₹2,000` two-stage approval, cross-user isolation, lifecycle/cancel, and all `13/13` MCP tool schemas).
 - **Updated:** `docs/SUBMISSION_CHECKLIST.md` (Day 2 MCP Inspector v2.20.0 evidence, Day 3 `362b8ae` & `5d71a40`, `131` native + `5` stub-based tests, `-33.3%` prompt tokens, `-66.7%` budget-increase calls, `0bc1aa8` `37/40` & `22/22` benchmark, voice/multilingual status, and explicit **pending** flags for hosted CI and real-mic/audible-TTS verification).
 - **Unchanged:** Zero application code, DB schema, MCP tool, or environment changes. **`0` Gemini generation calls consumed.**
-- **Pending approval:** Push sanitized `public-main:main` to trigger and verify the first real hosted GitHub Actions Ubuntu CI run. *(Do NOT mark CI as passed until GitHub Actions turns green!)*
+## 9. Phase 3A Hosted Linux CI Result — PASSED (`fc28708`, 2026-12-26)
+- **Workflow run:** https://github.com/chaithanya061006/twiggy-genie/actions/runs/51901480035 (`status=completed`, `conclusion=success`).
+- **`Backend Unit Tests (Native Linux)`:** **PASS** (`30.0s`, Python `3.13`, `pytest --noconftest tests/unit/ -v`, zero stubs — includes `test_agent_guardrails_and_consent.py`).
+- **`Backend Migrations & Synthetic DB Smoke`:** **PASS** (`38.0s`, `postgres:16-alpine`, `alembic upgrade head`, `tests/ci/test_synthetic_db_smoke.py`).
+- **`Frontend Lint, Tests & Build`:** **PASS** (`15.0s`, Node `22` LTS required by `vitest 5.1.2`, `npm ci`, ESLint, Vitest, `vite build`).
+- *Raw log note:* Public unauthenticated API returns `HTTP 403` for raw log text; every job step returned `conclusion=success`.
+- *Production health:* Vercel `200`, Render API `/health` `200` (`120`/`3,000`), Render MCP `/health` `200`.
+
+## 10. Phase 3B Manual Voice & Multilingual Verification — `8/8 PASS` (Developer-Confirmed)
+- **Evidence type:** **Developer-confirmed manual observations** (NOT automated test results). No browser versions, screenshots, exact transcripts, or audio measurements are fabricated.
+- **Results:**
+  1. English microphone (`en-IN`): **PASS**
+  2. Editable transcript: **PASS**
+  3. Hindi microphone (`hi-IN`): **PASS**
+  4. Hinglish microphone: **PASS**
+  5. Microphone permission denial & text fallback: **PASS**
+  6. `Auto-read` default/toggle: **PASS**
+  7. Audible voice output (TTS): **PASS**
+  8. Playback controls (`Pause`/`Resume`/`Stop`): **PASS**
+- **Important distinction:** Speech recognition (STT) success is distinct from live multilingual intent/safety verification (covered separately by automated unit tests in `agent/consent.py`/`agent/guardrails.py` and the Phase 4 evaluation).
+- **Browser compatibility limitations (unchanged):** Chrome/Edge provide best `SpeechRecognition` support; Firefox/Safari fall back to text input; browser speech recognition may use the browser provider's speech service (zero raw audio stored by Twiggy Genie); mixed Hinglish accuracy and OS TTS voices vary by browser/OS; header `Auto-read` checkbox is hidden on `< 640px` mobile screens (per-message speaker buttons remain visible).
+
+## 11. Phase 4B — Evaluator Correction & Agent Efficiency Optimization (`0` Gemini Calls)
+Full analysis, offline replay table (`34/36` original vs `36/36` corrected), local test results (`144/144` pure-Python + `14/14` Vitest), and the targeted live verification plan (`~28–38` Gemini calls, `~73k–101k` tokens, `0` calls for natural 5-min `SP-EXPIRED-CONFIRM`) are documented in [DAY_4_RELIABILITY_REPORT.md](DAY_4_RELIABILITY_REPORT.md).
+- **Status:** Local edits verified; **NOT** committed, pushed, or deployed yet. Awaiting explicit approval to deploy Phase 4B and execute targeted live verification.

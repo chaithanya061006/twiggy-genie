@@ -35,6 +35,13 @@ from agent.config import AgentConfig, get_agent_config
 from backend.app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+# Adaptive per-turn read-only exploration bounds (prevents #05/#20/#29 MAX_TOOL_TURNS loops
+# while still permitting initial query + broadened/allergy-safe fallback + comparison).
+# Mutable cart, confirmation, and order operations are NEVER cached or throttled here.
+MAX_SEARCH_CALLS_PER_TURN = 3
+MAX_ZERO_RESULT_SEARCHES_PER_TURN = 2
+MAX_MENU_PROBES_PER_TURN = 3
 from agent.rate_limiter import (
     GeminiQuotaError,
     GeminiRateLimiter,
@@ -627,7 +634,11 @@ class TwiggyGenieOrchestrator:
         pending_action = conv.pending_action_json
         final_reply = ""
         error_code: str | None = None
-        seen_read_calls: set[tuple[str, str]] = set()
+        # Read-only cache & adaptive loop guards (NEVER applied to mutable cart/order/confirmation tools)
+        read_result_cache: dict[tuple[str, str], dict[str, Any]] = {}
+        search_call_count = 0
+        empty_search_count = 0
+        menu_probe_count = 0
 
         # Handle explicit user request to raise/set their active cart budget (NEVER from LLM/tools)
         # MUST run BEFORE build_system_instruction so the prompt reflects the updated budget.
@@ -905,27 +916,85 @@ class TwiggyGenieOrchestrator:
                                 # ALWAYS enforce persisted hard budget BEFORE cart mutation!
                                 call_args["max_budget_inr"] = turn_budget_cap
 
-                        # Deduplicate identical read-only queries within the same turn to avoid wasteful loops
+                        # Deduplicate & reuse identical read-only results within the same turn,
+                        # and softly cap runaway empty-search / menu-probe loops without blocking
+                        # legitimate multi-restaurant or allergy-safe alternative searches.
+                        # Mutable cart, confirmation, and order operations are NEVER cached here.
                         read_key = None
                         if t_name in {"search_restaurants", "get_menu", "view_cart"}:
                             read_key = (t_name, json.dumps(call_args, sort_keys=True))
-                            if read_key in seen_read_calls:
+                            if read_key in read_result_cache:
                                 func_response_parts.append(
                                     types.Part.from_function_response(
                                         name=t_name,
                                         response={
+                                            "cached_in_turn": True,
+                                            "result": read_result_cache[read_key],
                                             "note": (
-                                                "Duplicate read-only call skipped — results were already returned "
-                                                "earlier in this turn. Summarize clearly for the user now instead of repeating."
-                                            )
+                                                "Identical read-only query already ran in this turn; "
+                                                "reusing its result. Do not repeat it — summarize clearly "
+                                                "or choose a distinct next action."
+                                            ),
                                         },
                                     )
                                 )
                                 continue
-                            seen_read_calls.add(read_key)
+                            if t_name == "search_restaurants" and (
+                                search_call_count >= MAX_SEARCH_CALLS_PER_TURN
+                                or empty_search_count >= MAX_ZERO_RESULT_SEARCHES_PER_TURN
+                            ):
+                                func_response_parts.append(
+                                    types.Part.from_function_response(
+                                        name=t_name,
+                                        response={
+                                            "search_limit_reached": True,
+                                            "note": (
+                                                "Search exploration limit reached for this turn. "
+                                                "Stop searching and summarize honestly using the verified "
+                                                "results already gathered (or ask whether the user wants "
+                                                "to adjust a preference or budget)."
+                                            ),
+                                        },
+                                    )
+                                )
+                                continue
+                            if t_name == "get_menu" and menu_probe_count >= MAX_MENU_PROBES_PER_TURN:
+                                func_response_parts.append(
+                                    types.Part.from_function_response(
+                                        name=t_name,
+                                        response={
+                                            "menu_probe_limit_reached": True,
+                                            "note": (
+                                                "Menu comparison limit reached for this turn. "
+                                                "Stop probing additional menus and respond clearly "
+                                                "using the verified menus already checked."
+                                            ),
+                                        },
+                                    )
+                                )
+                                continue
 
                         emitted_events.append(("tool_call", {"tool_name": t_name, "label": label}))
                         is_err, res = await mcp.call_tool(t_name, call_args)
+
+                        if not is_err and read_key is not None:
+                            if t_name == "search_restaurants":
+                                search_call_count += 1
+                                if int(res.get("total", len(res.get("restaurants") or []))) == 0:
+                                    empty_search_count += 1
+                            elif t_name == "get_menu":
+                                menu_probe_count += 1
+                            read_result_cache[read_key] = compact_tool_result_for_llm(t_name, res)
+                        elif not is_err and t_name in {
+                            "add_to_cart",
+                            "update_cart_item",
+                            "remove_cart_item",
+                            "replace_cart_item",
+                            "clear_cart",
+                        }:
+                            # Never return stale cached view_cart after any cart mutation in the same turn
+                            for k in [k for k in read_result_cache if k[0] == "view_cart"]:
+                                read_result_cache.pop(k, None)
 
                         if is_err:
                             err_c = str(res.get("code", "TOOL_ERROR"))

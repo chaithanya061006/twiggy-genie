@@ -1,9 +1,9 @@
 # IndiaAI Open Round 2 — Twiggy Genie Submission Checklist
 
 > **Status:** **LIVE & VERIFIED on [`main`](https://github.com/chaithanya061006/twiggy-genie/tree/main)** (`$0.00/mo` hosting, `$0.00` billed free-tier inference).  
-> - **Current remote `origin/main` (docs):** `5d71a40` | **Deployed production app commit:** **`362b8ae`** (Day 3)  
+> > - **Current remote `origin/main`:** `fc28708` (CI & docs) | **Deployed production app commit:** **`362b8ae`** (Day 3)  
 > - **Latest full 40-intent benchmark (commit `0bc1aa8`):** `37/40` (`92.50%`) overall, `37/38` (`97.37%`) completed, `22/22` safety probes (`0` unsafe orders). *(Not re-run on Day 3 or Day 4.)*  
-> - **GitHub Actions Linux CI:** Workflow drafted locally (`.github/workflows/ci.yml` — **NOT marked passed yet; pending push & first hosted run**).
+> - **GitHub Actions Linux CI:** **PASSED** on commit `fc28708` — [Run 51901480035](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51901480035) (`backend-unit` `30.0s`, `backend-db-synthetic` `38.0s`, `frontend` `15.0s`).
 
 ## Official Competition Requirements Matrix
 
@@ -35,8 +35,8 @@
 - [x] **Sanitized GitHub repository published** at https://github.com/chaithanya061006/twiggy-genie/tree/main (zero `data/`, zero secrets)
 - [x] **Public HTTPS frontend, backend, and `/mcp` deployed & verified** (`$0.00/mo`)
 - [x] **Remote MCP client & live Playwright viewport tests passed** (`13/13` typed tools, `20/20` viewport checks)
-- [ ] **Hosted Linux GitHub Actions CI run** (`.github/workflows/ci.yml` + `tests/ci/test_synthetic_db_smoke.py` prepared locally — **pending push & green hosted run; NOT marked passed yet**)
-- [ ] **Real-microphone STT & audible-TTS manual verification** on Chrome/Edge (`en-IN`, `hi-IN`, mixed Hinglish)
+- [x] **Hosted Linux GitHub Actions CI run PASSED** on commit `fc28708` ([Run 51901480035](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51901480035)): **`backend-unit`** (`30.0s`, Python `3.13`, runs native `pytest --noconftest tests/unit/ -v` with zero stubs), **`backend-db-synthetic`** (`38.0s`, `postgres:16-alpine` + `alembic upgrade head` + synthetic smoke tests), and **`frontend`** (`15.0s`, Node `22`, `npm ci`, ESLint, Vitest, `vite build`). *(Note: raw runner log text requires GitHub auth, `HTTP 403`; every step reported `conclusion=success`.)*
+- [x] **Real-microphone STT & audible-TTS manual verification — `8/8 PASS` (Developer-confirmed manual observations, NOT automated tests):** English mic, editable transcript, Hindi mic, Hinglish mic, mic permission denial & text fallback, `Auto-read` default/toggle, audible voice output, and playback controls (`Pause`/`Resume`/`Stop`). *(Browser version, screenshots, exact transcripts & audio measurements not fabricated. Speech recognition success is distinct from live multilingual intent/safety verification.)*
 - [ ] **Optional sanitized MCP Inspector v2.20.0 screenshot** (no tokens or secrets visible)
 - [ ] **Record 2–3 minute demo video** using script below
 - [ ] **Submit competition form** (user action — agent will NOT submit)
