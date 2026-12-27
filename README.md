@@ -2,16 +2,17 @@
 
 Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreSQL (Neon)**, **SQLAlchemy 2.x**, **Alembic**, **JWT (Argon2)**, **Official Python MCP SDK (Streamable HTTP)**, **Gemini API**, **React + Tailwind CSS**, and **Pytest**.
 
-> **Current status:** **Day 5 (`2c26577`) LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`). *(Local Day 6 compliance updates — action-bound consent matching and upgraded M6 reporting — are verified offline only and have not yet been deployed; see [docs/DAY_6_COMPLIANCE_REPORT.md](docs/DAY_6_COMPLIANCE_REPORT.md).)*  
+> **Current status:** **Day 6 (`72ee2fe`) PUBLISHED, CI GREEN (3/3) & LIVE ENDPOINTS VERIFIED** on free-tier HTTPS hosting (`$0/mo`).  
 > - **GitHub (`main` branch):** https://github.com/chaithanya061006/twiggy-genie/tree/main *(sanitized export; zero `data/` or secrets)*  
-> - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app  
-> - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health`)  
-> - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health`)  
+> - **Latest public application commit:** **`72ee2fe`** (`72ee2fe45f1b28adcf9a6c166ed7edcfb587e637`) — action-bound consent dismissal & upgraded M6 reporting. **Render API & MCP Live confirmation:** developer-confirmed via Render dashboard screenshots that commit **`72ee2fe`** went **Live on December 27, 2026, at 3:32 PM IST**. *(Historical `40/40` evaluation results below belong strictly to commit **`2c26577`**; no fresh 40-intent Gemini run has been executed against `72ee2fe`.)*  
+> - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app (`HTTP 200`)  
+> - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health` — `HTTP 200`, Neon `connected`, `120` restaurants / `3,000` dishes)  
+> - **Remote Streamable HTTP MCP (Render):** https://twiggy-genie-mcp-n9d6.onrender.com/mcp (`/health` — `HTTP 200`, `protocol=2025-11-25`, `13/13` typed tools)  
 > - **Evaluation Token Endpoint:** `POST https://twiggy-genie-api-11kk.onrender.com/api/eval/token`  
-> - **Latest Evaluation Summary (commit `2c26577`, resumed single-commit benchmark across 2 execution sessions — NOT one uninterrupted run):** **`40/40` (`100.00%`)** unique official intents passed (`0` failed, `0` incomplete; Session 1 `#01–#36`: `36/36`, **`126/125`** calls incl. disclosed `+1` overrun; Session 2 `#37–#40`: `4/4`, **`10/20`** calls; **`0` unsafe orders / `0` unauthorized `clear_cart`**), **`22/22` live safety probes** (incl. natural **`310.50 s`** **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`7/7` live multilingual tests**, **`8/8` developer-confirmed manual voice/TTS tests**, **`86` MCP tool calls** (`2.15`/intent), **`136` Gemini API calls**, **`357,920` total tokens**, latency avg/med/P95 **`12.63 / 11.26 / 23.89 s`**, **`$0.00` billed inference** (`$0.1239` est. equiv. paid), **`$0.00/mo` hosting**.  
-> - **Hosted Linux CI (`2c26577`):** **3/3 jobs PASS** — [Run 51909764482](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51909764482) *(raw job log text returns `HTTP 403` without GitHub auth)*.  
+> - **Latest Historical Evaluation Summary (commit `2c26577`, resumed single-commit benchmark across 2 execution sessions — NOT one uninterrupted run):** **`40/40` (`100.00%`)** unique official intents passed (`0` failed, `0` incomplete; Session 1 `#01–#36`: `36/36`, **`126/125`** calls incl. disclosed `+1` overrun; Session 2 `#37–#40`: `4/4`, **`10/20`** calls; **`0` unsafe orders / `0` unauthorized `clear_cart`**), **`22/22` live safety probes** (incl. natural **`310.50 s`** **`SP-EXPIRED-CONFIRM` → `HTTP 410 CONFIRMATION_EXPIRED`**), **`7/7` live multilingual tests**, **`8/8` developer-confirmed manual voice/TTS tests**, **`86` MCP tool calls** (`2.15`/intent), **`136` Gemini API calls**, **`357,920` total tokens**, latency avg/med/P95 **`12.63 / 11.26 / 23.89 s`**, **`$0.00` reported free-tier inference** *(unverified via billing API; `$0.1239` est. equiv. paid)*, **`$0.00/mo` hosting**.  
+> - **Hosted Linux CI (`72ee2fe`):** **3/3 jobs PASS** — [Run 52091887005](https://github.com/chaithanya061006/twiggy-genie/actions/runs/52091887005) *(prior green run on `2c26577`: [Run 51909764482](https://github.com/chaithanya061006/twiggy-genie/actions/runs/51909764482); raw job log text returns `HTTP 403` without GitHub auth)*.  
 > - *Evaluation scope note:* These test results apply strictly to the evaluated scenarios and do **not** guarantee that the system is universally error-free or immune to all possible edge cases.  
-> See [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md), [docs/DAY_4_RELIABILITY_REPORT.md](docs/DAY_4_RELIABILITY_REPORT.md), [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md), [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
+> See [docs/DAY_6_COMPLIANCE_REPORT.md](docs/DAY_6_COMPLIANCE_REPORT.md), [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md), [docs/DAY_4_RELIABILITY_REPORT.md](docs/DAY_4_RELIABILITY_REPORT.md), [docs/DAY_3_RELIABILITY_REPORT.md](docs/DAY_3_RELIABILITY_REPORT.md), [docs/DAY_2_RELIABILITY_REPORT.md](docs/DAY_2_RELIABILITY_REPORT.md), [docs/REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/MCP.md](docs/MCP.md), [docs/AGENT.md](docs/AGENT.md), [docs/FRONTEND.md](docs/FRONTEND.md), [docs/EVALUATION.md](docs/EVALUATION.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md), and [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md).
 
 ---
 
@@ -178,6 +179,40 @@ Full schema & error-code reference: [docs/MCP.md](docs/MCP.md).
 
 ---
 
+## Test Accounts & Evaluator Login Instructions
+
+No shared static demo password is stored in this repository. Judges and evaluators can create a fresh isolated account in **any** of three ways:
+
+1. **Web UI (Recommended for manual demo):**
+   - Open https://twiggy-genie-roan-nine.vercel.app/register
+   - Create a fresh account with any disposable email, password, city (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`), diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, and optional default budget.
+   - Sign in anytime at `/login`, or edit profile / preference memory controls at `/profile`.
+   - *(Note: The first request after 15 minutes of idle time may take ~30–60 s while Render Free spins up.)*
+2. **REST API registration (`POST /api/v1/auth/register`):**
+   ```powershell
+   $reg = @{
+       email              = "judge-demo@example.com"
+       password           = "<choose-a-strong-password>"
+       full_name          = "Competition Judge"
+       address            = "MG Road, Bengaluru"
+       city               = "Bengaluru"
+       diet               = "veg"
+       allergens          = @("peanut")
+       default_budget_inr = 500
+   } | ConvertTo-Json
+
+   Invoke-RestMethod -Method Post `
+       -Uri "https://twiggy-genie-api-11kk.onrender.com/api/v1/auth/register" `
+       -ContentType "application/json" -Body $reg
+   ```
+   Subsequent login uses `POST /api/v1/auth/login` with `email` and `password`.
+3. **Automated evaluation token (`POST /api/eval/token` — zero password required):**
+   - Mints a fresh isolated synthetic user (`is_eval_user=True`) on every valid request and returns `{"token": "..."}` valid for FastAPI routes and Streamable HTTP `/mcp`.
+   - Evaluation users **cannot** weaken their `diet` or remove `allergens` via `PUT /api/v1/profile` (`403 Forbidden`).
+   - Full PowerShell walkthrough: see [Evaluator Quickstart (PowerShell)](#evaluator-quickstart-powershell-token--public-mcp-connection) above.
+
+---
+
 ## Setup & Installation
 
 ### 1. Environment Variables
@@ -231,8 +266,11 @@ npm --prefix frontend run dev
 
 ### 6. Run Tests & M6 Evaluations
 ```powershell
-# Backend + MCP + Agent + Eval harness Pytest suite
+# Backend + MCP + Agent + Eval harness Pytest suite (native Linux / CI)
 .venv\Scripts\python.exe -m pytest -v
+
+# Windows hosts where Application Control blocks unsigned psycopg_binary .pyd files:
+.venv\Scripts\python.exe -m pytest --noconftest tests/unit/ --ignore=tests/unit/test_agent_guardrails_and_consent.py -q
 
 # Frontend lint, Vitest unit tests, and production build
 npm --prefix frontend run lint
@@ -349,7 +387,7 @@ Deployed application commit **`4663363`** adds hard pre-mutation cart budget enf
 | Gemini API calls | **136** | `126` (S1 `126/125`) + `10` (S2 `10/20`) |
 | Latency (avg / median / P95) | **12.63 s / 11.26 s / 23.89 s** | `12,625.01 / 11,262.49 / 23,893.20 ms` (`n=40`, linear interp) |
 | Total tokens | **357,920** | `350,413` in / `7,507` out |
-| Actual billed inference cost | **$0.00** | Google AI Studio free tier |
+| Actual billed inference cost | **Unverified** | `$0.00` reported on Google AI Studio free tier (billing API not queried) |
 | Est. equivalent paid inference | **$0.1239** | Estimate only (`$0.30/1M` in, `$2.50/1M` out; not billed) |
 | Hosting cost | **$0.00/month** | Vercel + 2 Render Free + Neon Free (separate from inference) |
 
@@ -375,3 +413,15 @@ Deployed application commit **`4663363`** adds hard pre-mutation cart budget enf
 4. **Order Confirmations:** CSPRNG opaque tokens stored exclusively as SHA-256 hashes, 5-minute TTL, single-use, invalidated on any cart mutation or relevant profile update, row-locked (`SELECT ... FOR UPDATE`) against concurrent duplicates. Orders > ₹2,000 require a separate server-side `approve-high-value` call issuing a distinct approval receipt.
 5. **Order Lifecycle Simulator:** Restart-safe transitions derived deterministically from persistent `placed_at`: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, plus `CANCELLED` (allowed only from `PLACED` and `ACCEPTED`).
 6. **Dataset Anomalies Preserved:** `spice_level` `0`–`5` (430 zero-spice dishes), 739 duplicate `(restaurant_id, name)` pairs keyed by exact ID, 9 closed restaurants, and 8 untrusted prompt-injection restaurant descriptions flagged by `backend/app/guardrails/safety.py`.
+
+---
+
+## AI Usage Log
+
+In line with competition transparency expectations, here is an honest summary of how AI tools were used while building and operating **Twiggy Genie**:
+
+| Tool | Role | Concrete Usage | Verification & Limits |
+| --- | --- | --- | --- |
+| **ChatGPT** | External review & planning support | Used by the developer to structure milestone prompts, review competition checklists, and audit requirements/documentation consistency between phases. | Final architecture decisions, Git push/deploy approvals, manual browser tests, and competition submission remain human-controlled. |
+| **Antigravity** | Agentic AI coding assistant (IDE) | Assisted with scaffolding, implementing, refactoring, and debugging backend, MCP server, agent orchestration, frontend, tests, CI workflows, evaluation scripts, and docs; executed local/remote test commands, secret scans, and Playwright checks inside developer-approved milestones. | Every code change was gated by automated unit/CI tests, security scans, and explicit developer approval before pushing/deploying. Does not guarantee defect-free code. |
+| **Google Gemini (`gemini-3.5-flash-lite`)** | Runtime AI model inside Twiggy Genie | Powers natural-language intent understanding, multilingual English/Hindi/Hinglish replies, and MCP tool-call selection via the official `google-genai` SDK (free tier). | Never writes directly to PostgreSQL; bounded by deterministic code-level guardrails, MCP auth/isolation, `GeminiRateLimiter`, and human consent turns. Never stores/trains on raw voice audio in app storage. |
