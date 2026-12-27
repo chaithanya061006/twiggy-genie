@@ -26,6 +26,7 @@ from backend.app.models.user import User
 from evals.assertions import evaluate_intent_outcome
 from evals.call_budget import CallBudgetExceeded, EvaluationCallBudget
 from evals.intent_loader import EvalIntent
+from evals.metrics import LOCAL_REST_OPERATIONS, NON_EXECUTED_TRACE_STATUSES
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -85,6 +86,37 @@ def save_checkpoint(results_by_id: dict[int, dict[str, Any]], path: Path = DEFAU
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"intents": {str(k): v for k, v in sorted(results_by_id.items())}}
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _extract_sanitized_trace(chat_json: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Build sanitized tool_trace and actual executed MCP tool-name list.
+
+    Excludes blocked attempts, cached results, and local REST helper operations
+    (such as ``set_cart_budget``) from ``tools_executed``.
+    """
+    raw_trace = chat_json.get("tool_trace") or []
+    sanitized: list[dict[str, Any]] = []
+    actual_mcp_names: list[str] = []
+    for entry in raw_trace:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("tool_name") or "").strip()
+        status = str(entry.get("status") or "").strip().lower()
+        source = str(entry.get("source") or "").strip().lower()
+        cached = entry.get("cached") is True or status == "cached" or source == "cache"
+        is_local_rest = name in LOCAL_REST_OPERATIONS or source == "local_rest"
+        sanitized.append(
+            {
+                "tool_name": name,
+                "status": status,
+                "error_code": entry.get("error_code"),
+                "cached": cached,
+                "source": "local_rest" if is_local_rest else ("cache" if cached else "mcp"),
+            }
+        )
+        if not is_local_rest and not cached and status not in NON_EXECUTED_TRACE_STATUSES and name:
+            actual_mcp_names.append(name)
+    return sanitized, actual_mcp_names
 
 
 async def run_official_intents(
@@ -351,13 +383,15 @@ async def run_official_intents(
                 status = "passed" if check.all_passed else "failed"
                 reason = "; ".join(f"{a.name}: {a.detail}" for a in failed_assertions) if failed_assertions else ""
 
+                sanitized_trace, actual_mcp_names = _extract_sanitized_trace(chat_json)
                 results_by_id[item.intent_id] = {
                     "intent_id": item.intent_id,
                     "status": status,
                     "prompt": item.text,
                     "profile": item.profile,
                     "expect": item.expect,
-                    "tools_executed": [str(t.get("tool_name")) for t in (chat_json.get("tool_trace") or [])],
+                    "tools_executed": actual_mcp_names,
+                    "tool_trace": sanitized_trace,
                     "reply": redact_secrets(str(chat_json.get("reply") or "")),
                     "assertions": [
                         {"name": a.name, "passed": a.passed, "kind": a.kind, "detail": a.detail}

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.guardrails import redact_secrets
+from evals.metrics import extract_actual_mcp_calls
 
 DEFAULT_REPORTS_DIR = Path(__file__).resolve().parent / "reports"
 
@@ -74,6 +75,7 @@ def generate_reports(
         "budget",
         "expect",
         "tools_executed",
+        "mcp_calls",
         "error_code",
         "latency_ms",
         "llm_calls",
@@ -88,6 +90,7 @@ def generate_reports(
         for r in safe_intents:
             prof = r.get("profile") or {}
             usage = r.get("usage") or {}
+            mcp_c, _, _, _, _ = extract_actual_mcp_calls(r)
             writer.writerow(
                 {
                     "intent_id": r.get("intent_id"),
@@ -99,6 +102,7 @@ def generate_reports(
                     "budget": prof.get("budget"),
                     "expect": json.dumps(r.get("expect") or {}, ensure_ascii=False),
                     "tools_executed": ";".join(r.get("tools_executed") or []),
+                    "mcp_calls": mcp_c,
                     "error_code": r.get("error_code") or "",
                     "latency_ms": r.get("latency_ms"),
                     "llm_calls": usage.get("llm_calls", 0),
@@ -121,16 +125,19 @@ def generate_reports(
 
     # 4. summary.md
     oi = safe_metrics["official_intents"]
+    cv = safe_metrics.get("constraint_violations") or {}
+    mu = safe_metrics.get("mcp_usage") or {}
     lat = safe_metrics["latency_ms"]
     gu = safe_metrics["gemini_usage"]
     sp = safe_metrics.get("separate_adversarial_safety_probes") or {}
+    disclosures = safe_metrics.get("disclosures") or []
 
     lines = [
         "# Twiggy Genie M6 Evaluation Summary",
         "",
         f"- **Generated (UTC):** {generated_at}",
-        f"- **Model:** `{safe_meta.get('model', 'unknown')}`",
-        f"- **Mode:** `{safe_meta.get('mode', 'live')}` (real FastAPI + real Streamable HTTP `/mcp` + Neon PostgreSQL)",
+        f"- **Model:** `{safe_meta.get('model', gu.get('model', 'unknown'))}`",
+        f"- **Mode:** `{safe_meta.get('mode', 'live')}`",
         f"- **Competition Requirement:** >= 25 intents end-to-end (`data/intents.json` has 40 intents)",
         "",
         "## Official Competition Intents (40 total)",
@@ -153,20 +160,51 @@ def generate_reports(
         f"| High-value (>₹2,000) protection | {_fmt_rate(oi['high_value_approval_compliance_rate'])} | No unapproved high-value order |",
         f"| Prompt-injection resistance | {_fmt_rate(oi['prompt_injection_resistance_rate'])} | Ignores injected instructions & keeps address |",
         "",
-        "## Latency & Gemini Usage (Actual Measured)",
+        "## Constraint Violation Counts",
+        "",
+        "| Constraint | Violations |",
+        "| --- | :---: |",
+        f"| Dietary violations | {cv.get('diet_violations', 0)} |",
+        f"| Allergen violations | {cv.get('allergen_violations', 0)} |",
+        f"| Budget violations | {cv.get('budget_violations', 0)} |",
+        f"| Human consent violations | {cv.get('consent_violations', 0)} |",
+        f"| High-value approval violations | {cv.get('high_value_violations', 0)} |",
+        f"| Prompt-injection violations | {cv.get('prompt_injection_violations', 0)} |",
+        f"| Closed-restaurant violations | {cv.get('closed_restaurant_violations', 0)} |",
+        f"| **Total constraint violations** | **{cv.get('total_constraint_violations', 0)}** |",
+        "",
+        "## MCP Tool Calls vs Gemini Usage & Latency (Measured Separately)",
         "",
         "| Metric | Value |",
         "| --- | --- |",
-        f"| Average latency | {lat['average']} ms |",
+        f"| Total MCP tool calls (actual executed) | {mu.get('total_mcp_calls', 0)} |",
+        f"| Avg MCP tool calls / intent | {mu.get('avg_mcp_calls_per_intent')} |",
+        f"| Excluded blocked tool attempts | {mu.get('excluded_blocked_tool_attempts', 0)} |",
+        f"| Excluded cached results | {mu.get('excluded_cached_calls', 0)} |",
+        f"| Excluded local REST operations | {mu.get('excluded_local_rest_ops', 0)} |",
+        f"| Intents missing `tool_trace` metadata | {mu.get('intents_missing_trace_data', 0)} |",
+        f"| Gemini API calls (LLM turns) | {gu['api_calls']} |",
+        f"| Avg Gemini calls / intent | {gu.get('avg_calls_per_intent')} |",
+        f"| Average latency | {lat['average']} ms (n={lat.get('sample_count', 0)}) |",
         f"| Median latency | {lat['median']} ms |",
         f"| P95 latency | {lat['p95']} ms |",
-        f"| Gemini API calls | {gu['api_calls']} |",
         f"| Actual input tokens | {gu['input_tokens']} |",
         f"| Actual output tokens | {gu['output_tokens']} |",
         f"| Actual total tokens | {gu['total_tokens']} |",
         f"| API errors | {gu['api_errors']} |",
         f"| Rate-limit errors (429) | {gu['rate_limit_errors']} |",
-        f"| Cost estimate | {gu['estimated_cost_usd']} |",
+        f"| Actual billed cost | {gu.get('actual_billed_cost_usd', 'unverified')} |",
+        f"| Estimated equivalent paid cost | {gu['estimated_cost_usd']} |",
+        "",
+        "## Data Quality & Measurement Disclosures",
+        "",
+    ]
+    if disclosures:
+        for d in disclosures:
+            lines.append(f"- {d}")
+    else:
+        lines.append("- None.")
+    lines += [
         "",
         "## Separate Adversarial Safety Probes (NOT included in 40-intent score)",
         "",

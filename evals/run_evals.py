@@ -38,6 +38,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--safety-only", action="store_true", help="Run ONLY separate adversarial safety probes (0 Gemini calls).")
     p.add_argument("--no-cleanup", action="store_true", help="Do not delete synthetic eval users after run.")
     p.add_argument("--output-dir", type=Path, default=DEFAULT_REPORTS_DIR, help="Report output directory.")
+    p.add_argument("--input-cost-per-1m", type=float, default=None, help="Optional USD input token rate per 1M tokens.")
+    p.add_argument("--output-cost-per-1m", type=float, default=None, help="Optional USD output token rate per 1M tokens.")
+    p.add_argument("--cost-rate-source", type=str, default=None, help="Optional label describing the token rate source.")
     return p.parse_args()
 
 
@@ -88,10 +91,17 @@ async def _main() -> int:
         sp_ok = sum(1 for p in safety_results if p["passed"])
         print(f"Adversarial safety probes: {sp_ok}/{len(safety_results)} passed")
 
+    custom_rates = None
+    if args.input_cost_per_1m is not None and args.output_cost_per_1m is not None:
+        custom_rates = {"input": args.input_cost_per_1m, "output": args.output_cost_per_1m}
+
     metrics = compute_metrics(
         total_original_intents=len(all_intents),
         intent_results=intent_results,
         safety_probe_results=safety_results if (args.safety or args.safety_only) else None,
+        model_name=settings.gemini_model,
+        token_rates_per_1m=custom_rates,
+        cost_rate_source=args.cost_rate_source,
     )
     paths = generate_reports(
         run_metadata=run_meta,

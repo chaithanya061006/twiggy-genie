@@ -14,27 +14,219 @@ Consent enforcement principle:
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal
 
 from agent.schemas import PendingConsentSummary
 
 ConsentIntent = Literal["affirmative", "negative", "unrelated_or_ambiguous"]
+ConsentTarget = Literal[
+    "generic",
+    "order_confirm",
+    "high_value_approval",
+    "cart_replace",
+    "order_cancel",
+]
 
-# Strict whole-message patterns for unambiguous affirmative approval (EN + explicit HI/Hinglish)
-_AFFIRMATIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^(?:yes|yep|yeah|yup|confirmed?|confirm|approved?|approve|proceed|go\s+ahead|place\s+it|do\s+it|ok|okay|sure)$", re.I),
-    re.compile(r"^(?:yes|ok|okay|sure)[,!\s]+(?:please\s+)?(?:confirm(?:\s+(?:the|my|this)?\s*order)?|approve(?:\s+(?:the|my|this)?\s*order)?|proceed|go\s+ahead|place\s+(?:the|my)\s+order|replace(?:\s+(?:the|my)?\s*cart)?|cancel(?:\s+(?:the|my)?\s*order)?|do\s+it)[.!]*$", re.I),
-    re.compile(r"^(?:please\s+)?(?:confirm|approve)\s+(?:the\s+|my\s+)?(?:order|high[\s-]?value\s+order|₹?\s*[\d,]+(?:\.\d{1,2})?)[.!]*$", re.I),
-    re.compile(r"^i\s+(?:explicitly\s+)?(?:confirm|approve)(?:\s+(?:this|the)\s+(?:order|replacement|cancellation))?[.!]*$", re.I),
-    re.compile(r"^(?:go\s+ahead\s+and\s+)?place\s+(?:the|my)\s+order[.!]*$", re.I),
-    re.compile(r"^yes[,!\s]+cancel(?:\s+(?:it|the\s+order|my\s+order))?[.!]*$", re.I),
-    re.compile(r"^yes[,!\s]+replace(?:\s+(?:it|the\s+cart|my\s+cart))?[.!]*$", re.I),
-    # Explicit Hinglish & Devanagari Hindi approvals (require explicit action verb!)
-    re.compile(r"^(?:haan|ha|ji)[,!\s]+(?:mera\s+)?(?:order|cart)\s+(?:confirm|approve|place|replace|cancel)\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!]*$", re.I),
-    re.compile(r"^(?:haan|ha|ji)[,!\s]+(?:confirm|approve)\s+(?:kar\s*(?:do|dijiye|dejiye)|karo|hai)[.!]*$", re.I),
-    re.compile(r"^(?:order|cart)\s+(?:confirm|approve)\s+kar(?:\s*(?:do|dijiye|dejiye)|o)[.!]*$", re.I),
-    re.compile(r"^(?:हाँ|जी)[,!\s]+(?:मेरा\s+)?ऑर्डर\s+(?:कन्फर्म|कनफर्म|अप्रूव|रद्द)\s+कर(?:ो|\s*दो|\s*दीजिए)?[।.!]*$"),
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_QUOTED_AMOUNT_RE = re.compile(
+    r"(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)",
+    re.I,
+)
+_BARE_CONFIRM_AMOUNT_RE = re.compile(
+    r"\b(?:confirm|approve|कन्फर्म|कनफर्म|अप्रूव)\s+(?:for\s+)?(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)\b",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class ActionConsentDecision:
+    """Action-bound consent validation result for a specific server-stored pending action."""
+
+    intent: ConsentIntent
+    detected_target: ConsentTarget | None
+    quoted_amount_inr: Decimal | None
+    matches_action: bool
+    error_code: str | None = None
+    reason: str | None = None
+
+
+# Action-specific whole-message affirmative patterns (EN + Hinglish + Devanagari Hindi).
+# Each tuple maps strictly to its exact target action so an affirmative reply for one
+# action (e.g. "yes, cancel order") can NEVER authorize another (e.g. order placement).
+_TARGETED_AFFIRMATIVE_PATTERNS: tuple[tuple[ConsentTarget, re.Pattern[str]], ...] = (
+    # --- High-value explicit approval ---
+    (
+        "high_value_approval",
+        re.compile(
+            r"^(?:(?:yes|ok|okay|sure)[,!\s]+)?(?:please\s+)?(?:i\s+(?:explicitly\s+)?)?"
+            r"(?:confirm|approve)\s+(?:the\s+|my\s+|this\s+)?high[\s-]?value\s+order"
+            r"(?:\s+(?:(?:of|for)\s+)?(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    # --- Order cancellation confirmation ---
+    (
+        "order_cancel",
+        re.compile(
+            r"^(?:yes|ok|okay|sure)[,!\s]+(?:please\s+)?cancel(?:\s+(?:it|the|my|this)?\s*(?:order)?)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_cancel",
+        re.compile(
+            r"^(?:please\s+)?i\s+(?:explicitly\s+)?(?:confirm|approve)\s+(?:this|the|my)?\s*cancellation[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_cancel",
+        re.compile(
+            r"^(?:confirm|approve)\s+(?:the\s+|my\s+|this\s+)?(?:order\s+)?cancellation[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_cancel",
+        re.compile(
+            r"^(?:haan|ha|ji)[,!\s]+(?:mera\s+|yeh\s+|is\s+)?(?:order\s+)?cancel\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_cancel",
+        re.compile(
+            r"^(?:हाँ|जी)[,!\s]+(?:मेरा\s+)?ऑर्डर\s+रद्द\s+कर(?:ो|\s*दो|\s*दीजिए)?[।.!]*$"
+        ),
+    ),
+    # --- Cart replacement confirmation ---
+    (
+        "cart_replace",
+        re.compile(
+            r"^(?:yes|ok|okay|sure)[,!\s]+(?:please\s+)?replace(?:\s+(?:it|the|my|this)?\s*(?:cart)?)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "cart_replace",
+        re.compile(
+            r"^(?:please\s+)?i\s+(?:explicitly\s+)?(?:confirm|approve)\s+(?:this|the|my)?\s*(?:cart\s+)?replacement[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "cart_replace",
+        re.compile(
+            r"^(?:please\s+)?(?:confirm|approve|replace)\s+(?:the\s+|my\s+|this\s+)?cart(?:\s+replacement)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "cart_replace",
+        re.compile(
+            r"^(?:haan|ha|ji)[,!\s]+(?:mera\s+)?cart\s+replace\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "cart_replace",
+        re.compile(
+            r"^(?:haan|ha|ji)[,!\s]+replace\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "cart_replace",
+        re.compile(
+            r"^(?:हाँ|जी)[,!\s]+(?:मेरा\s+)?कार्ट\s+(?:बदल|रिप्लेस)\s+कर(?:ो|\s*दो|\s*दीजिए)?[।.!]*$"
+        ),
+    ),
+    # --- Order placement / confirmation ---
+    (
+        "order_confirm",
+        re.compile(
+            r"^(?:(?:yes|ok|okay|sure)[,!\s]+)?(?:please\s+)?(?:i\s+(?:explicitly\s+)?)?"
+            r"(?:confirm|approve)\s+(?:the\s+|my\s+|this\s+)?order"
+            r"(?:\s+(?:(?:of|for)\s+)?(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_confirm",
+        re.compile(
+            r"^(?:(?:yes|ok|okay|sure)[,!\s]+)?(?:please\s+)?(?:confirm|approve)\s+"
+            r"(?:for\s+)?(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_confirm",
+        re.compile(
+            r"^(?:(?:yes|ok|okay|sure)[,!\s]+)?(?:go\s+ahead\s+and\s+|please\s+)?place\s+(?:it|the\s+order|my\s+order|this\s+order)"
+            r"(?:\s+(?:of|for)\s+(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_confirm",
+        re.compile(
+            r"^(?:haan|ha|ji)[,!\s]+(?:mera\s+)?order\s+(?:confirm|approve|place)\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_confirm",
+        re.compile(
+            r"^(?:haan|ha|ji)[,!\s]+(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?\s+(?:confirm|approve)\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_confirm",
+        re.compile(
+            r"^order\s+(?:confirm|approve|place)\s+kar(?:\s*(?:do|dejiye|dijiye)|o)?[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "order_confirm",
+        re.compile(
+            r"^(?:हाँ|जी)[,!\s]+(?:मेरा\s+)?ऑर्डर\s+(?:कन्फर्म|कनफर्म|अप्रूव)\s+कर(?:ो|\s*दो|\s*दीजिए)?[।.!]*$"
+        ),
+    ),
+    # --- Generic unambiguous approvals (allowed for the currently displayed pending action) ---
+    (
+        "generic",
+        re.compile(
+            r"^(?:yes|yep|yeah|yup|confirmed?|confirm|approved?|approve|proceed|go\s+ahead|do\s+it|ok|okay|sure)[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "generic",
+        re.compile(
+            r"^(?:yes|ok|okay|sure)[,!\s]+(?:please\s+)?(?:confirm|approve|proceed|go\s+ahead|do\s+it)[.!।]*$",
+            re.I,
+        ),
+    ),
+    (
+        "generic",
+        re.compile(r"^i\s+(?:explicitly\s+)?(?:confirm|approve)[.!।]*$", re.I),
+    ),
+    (
+        "generic",
+        re.compile(
+            r"^(?:haan|ha|ji)[,!\s]+(?:confirm|approve)\s+(?:kar\s*(?:do|dijiye|dejiye)|karo|hai)[.!।]*$",
+            re.I,
+        ),
+    ),
+)
+
+_AFFIRMATIVE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    rx for _, rx in _TARGETED_AFFIRMATIVE_PATTERNS
 )
 
 # Clear rejections (English + Hindi + Hinglish)
@@ -63,28 +255,196 @@ _CASUAL_HINGLISH = re.compile(
     re.I,
 )
 
+_ALLOWED_TARGETS_BY_ACTION: dict[str, frozenset[ConsentTarget]] = {
+    "normal_order_confirm": frozenset({"generic", "order_confirm"}),
+    "high_value_initial_confirm": frozenset({"generic", "order_confirm"}),
+    "high_value_final_approval": frozenset({"generic", "order_confirm", "high_value_approval"}),
+    "cart_replace_confirm": frozenset({"generic", "cart_replace"}),
+    "cancel_order_confirm": frozenset({"generic", "order_cancel"}),
+}
+
+
+def _to_decimal_inr(raw: str | Decimal | None) -> Decimal | None:
+    if raw is None:
+        return None
+    try:
+        cleaned = str(raw).replace(",", "").strip()
+        if not cleaned:
+            return None
+        return Decimal(cleaned).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _extract_quoted_amounts(normalized_message: str) -> list[Decimal]:
+    raw_matches = _QUOTED_AMOUNT_RE.findall(normalized_message)
+    if not raw_matches:
+        raw_matches = _BARE_CONFIRM_AMOUNT_RE.findall(normalized_message)
+    amounts: list[Decimal] = []
+    for raw in raw_matches:
+        val = _to_decimal_inr(raw)
+        if val is not None:
+            amounts.append(val)
+    return amounts
+
+
+def _detect_affirmative_target(cleaned: str) -> ConsentTarget | None:
+    for target, rx in _TARGETED_AFFIRMATIVE_PATTERNS:
+        if rx.match(cleaned):
+            return target
+    return None
+
 
 def classify_user_consent(message: str) -> ConsentIntent:
     """Conservatively classify a user reply as affirmative, negative, or ambiguous/unrelated."""
-    cleaned = message.strip().rstrip(".!।").strip()
+    normalized = (message or "").translate(_DEVANAGARI_DIGITS)
+    cleaned = normalized.strip().rstrip(".!।").strip()
     if not cleaned:
         return "unrelated_or_ambiguous"
 
-    if "?" in message or _DISQUALIFIERS.search(message):
+    if "?" in normalized or _DISQUALIFIERS.search(normalized):
         return "unrelated_or_ambiguous"
+
+    # Match explicit affirmative action phrases BEFORE generic negative words
+    # (so e.g. 'yes, cancel order' is recognized as an affirmative cancel target).
+    if _CASUAL_HINGLISH.match(cleaned):
+        return "unrelated_or_ambiguous"
+
+    if _detect_affirmative_target(cleaned) is not None:
+        return "affirmative"
 
     for rx in _NEGATIVE_PATTERNS:
         if rx.search(cleaned):
             return "negative"
 
-    if _CASUAL_HINGLISH.match(cleaned):
-        return "unrelated_or_ambiguous"
-
-    for rx in _AFFIRMATIVE_PATTERNS:
-        if rx.match(cleaned):
-            return "affirmative"
-
     return "unrelated_or_ambiguous"
+
+
+def classify_user_consent_for_action(
+    message: str,
+    *,
+    pending_action_type: str,
+    quoted_total_inr: str | Decimal | None = None,
+) -> ActionConsentDecision:
+    """Strictly bind user consent to the exact pending action type and quoted total.
+
+    Prevents cross-action confirmation bypass (e.g., "yes, cancel order" MUST NOT place
+    a pending order; "yes, confirm order" MUST NOT cancel an order; wrong quoted totals
+    are rejected before opening an MCP session or calling Gemini).
+    """
+    normalized = (message or "").translate(_DEVANAGARI_DIGITS)
+    cleaned = normalized.strip().rstrip(".!।").strip()
+    if not cleaned:
+        return ActionConsentDecision(
+            intent="unrelated_or_ambiguous",
+            detected_target=None,
+            quoted_amount_inr=None,
+            matches_action=False,
+            error_code="AMBIGUOUS_CONSENT",
+            reason="Empty reply does not confirm any pending action.",
+        )
+
+    if "?" in normalized or _DISQUALIFIERS.search(normalized):
+        return ActionConsentDecision(
+            intent="unrelated_or_ambiguous",
+            detected_target=None,
+            quoted_amount_inr=None,
+            matches_action=False,
+            error_code="AMBIGUOUS_CONSENT",
+            reason="Conditional, hedged, or question replies never confirm a pending action.",
+        )
+
+    if _CASUAL_HINGLISH.match(cleaned):
+        return ActionConsentDecision(
+            intent="unrelated_or_ambiguous",
+            detected_target=None,
+            quoted_amount_inr=None,
+            matches_action=False,
+            error_code="AMBIGUOUS_CONSENT",
+            reason="Casual acknowledgement is not explicit confirmation.",
+        )
+
+    target = _detect_affirmative_target(cleaned)
+    if target is None:
+        for rx in _NEGATIVE_PATTERNS:
+            if rx.search(cleaned):
+                return ActionConsentDecision(
+                    intent="negative",
+                    detected_target=None,
+                    quoted_amount_inr=None,
+                    matches_action=False,
+                )
+        return ActionConsentDecision(
+            intent="unrelated_or_ambiguous",
+            detected_target=None,
+            quoted_amount_inr=None,
+            matches_action=False,
+        )
+
+    allowed_targets = _ALLOWED_TARGETS_BY_ACTION.get(pending_action_type)
+    if not allowed_targets or target not in allowed_targets:
+        return ActionConsentDecision(
+            intent="affirmative",
+            detected_target=target,
+            quoted_amount_inr=None,
+            matches_action=False,
+            error_code="CONSENT_ACTION_MISMATCH",
+            reason=(
+                f"Your reply refers to '{target}', which does not match the pending action "
+                f"'{pending_action_type}'. No order or change was executed."
+            ),
+        )
+
+    quoted_amounts = _extract_quoted_amounts(cleaned)
+    if len(set(quoted_amounts)) > 1:
+        return ActionConsentDecision(
+            intent="unrelated_or_ambiguous",
+            detected_target=target,
+            quoted_amount_inr=None,
+            matches_action=False,
+            error_code="AMBIGUOUS_CONSENT",
+            reason="Multiple conflicting amounts were mentioned. No action was executed.",
+        )
+
+    user_amount = quoted_amounts[0] if quoted_amounts else None
+    if user_amount is not None:
+        if pending_action_type not in {
+            "normal_order_confirm",
+            "high_value_initial_confirm",
+            "high_value_final_approval",
+        }:
+            return ActionConsentDecision(
+                intent="affirmative",
+                detected_target=target,
+                quoted_amount_inr=user_amount,
+                matches_action=False,
+                error_code="CONSENT_ACTION_MISMATCH",
+                reason=(
+                    f"An order amount (₹{user_amount}) does not match the pending action "
+                    f"'{pending_action_type}'. No change was executed."
+                ),
+            )
+        expected_amount = _to_decimal_inr(quoted_total_inr)
+        if expected_amount is None or user_amount != expected_amount:
+            exp_label = f"₹{expected_amount}" if expected_amount is not None else "unavailable"
+            return ActionConsentDecision(
+                intent="affirmative",
+                detected_target=target,
+                quoted_amount_inr=user_amount,
+                matches_action=False,
+                error_code="CONSENT_AMOUNT_MISMATCH",
+                reason=(
+                    f"The quoted amount ₹{user_amount} does not match the pending order total "
+                    f"({exp_label}). No order was placed."
+                ),
+            )
+
+    return ActionConsentDecision(
+        intent="affirmative",
+        detected_target=target,
+        quoted_amount_inr=user_amount,
+        matches_action=True,
+    )
 
 
 def is_pending_expired(pending: dict[str, Any] | None, now: datetime | None = None) -> bool:

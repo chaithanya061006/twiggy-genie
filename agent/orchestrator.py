@@ -53,7 +53,7 @@ from agent.consent import (
     build_pending_cancel_order,
     build_pending_cart_replace,
     build_pending_from_preview,
-    classify_user_consent,
+    classify_user_consent_for_action,
     is_pending_expired,
     promote_to_high_value_final_stage,
     to_public_pending_summary,
@@ -486,8 +486,12 @@ class TwiggyGenieOrchestrator:
                 "CONFIRMATION_EXPIRED",
             )
 
-        intent = classify_user_consent(user_message)
-        if intent == "negative":
+        consent = classify_user_consent_for_action(
+            user_message,
+            pending_action_type=action_type,
+            quoted_total_inr=pending.get("quoted_total_inr"),
+        )
+        if consent.intent == "negative":
             return (
                 True,
                 "Understood — I cancelled that pending request. Nothing was placed or modified.",
@@ -497,10 +501,20 @@ class TwiggyGenieOrchestrator:
                 None,
             )
 
-        if intent != "affirmative":
+        if consent.error_code in {"CONSENT_ACTION_MISMATCH", "CONSENT_AMOUNT_MISMATCH"}:
+            # Dismiss the conflicting pending confirmation so a later generic "yes"
+            # can NEVER accidentally authorize a stale order, replacement, or cancellation.
+            reply = (
+                f"{consent.reason} "
+                "For safety, I have dismissed that pending confirmation — no order or change "
+                "was executed. Please request a fresh preview if you would like to continue."
+            )
+            return True, reply, trace, cards, None, consent.error_code
+
+        if consent.intent != "affirmative" or not consent.matches_action:
             # Keep pending confirmation intact for ambiguous/conditional replies ONLY if they look like hedging,
             # or let non-confirmation messages run normally without executing the pending action.
-            if any(
+            if consent.error_code == "AMBIGUOUS_CONSENT" or any(
                 w in user_message.lower()
                 for w in ("maybe", "if ", "unless", "not sure", "hmm", "wait", "depends", "?")
             ):

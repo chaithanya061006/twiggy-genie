@@ -2,7 +2,7 @@
 
 Full-stack AI food-ordering commerce platform built with **FastAPI**, **PostgreSQL (Neon)**, **SQLAlchemy 2.x**, **Alembic**, **JWT (Argon2)**, **Official Python MCP SDK (Streamable HTTP)**, **Gemini API**, **React + Tailwind CSS**, and **Pytest**.
 
-> **Current status:** **Day 5 (`2c26577`) LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`). *(Production application code frozen at `2c26577`; subsequent commits contain evaluation controls and documentation only.)*  
+> **Current status:** **Day 5 (`2c26577`) LIVE & VERIFIED** on free-tier HTTPS hosting (`$0/mo`). *(Local Day 6 compliance updates — action-bound consent matching and upgraded M6 reporting — are verified offline only and have not yet been deployed; see [docs/DAY_6_COMPLIANCE_REPORT.md](docs/DAY_6_COMPLIANCE_REPORT.md).)*  
 > - **GitHub (`main` branch):** https://github.com/chaithanya061006/twiggy-genie/tree/main *(sanitized export; zero `data/` or secrets)*  
 > - **Frontend (Vercel):** https://twiggy-genie-roan-nine.vercel.app  
 > - **FastAPI Backend (Render):** https://twiggy-genie-api-11kk.onrender.com (`/docs`, `/health`)  
@@ -67,7 +67,7 @@ flowchart LR
 ## Commerce API (`backend/`)
 
 - **Catalog & filtering:** 120 restaurants (`R001`–`R120`, 111 open / 9 closed) and 3,000 dishes (`D0001`–`D3000`) keyed strictly by original dataset IDs; filters by city, cuisine, diet, allergens, price, rating, spice (`0–5`), and distance-based ETA.
-- **Auth & evaluation:** `POST /api/v1/auth/signup`, `POST /api/v1/auth/login`, `GET/PUT /api/v1/auth/me`, and competition-required `POST /api/eval/token` (fresh isolated user per call returning `{"token": "..."}`).
+- **Auth & evaluation:** `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET /api/v1/profile`, `PUT /api/v1/profile` (plus `GET/PUT/DELETE /api/v1/profile/preferences`), and competition-required `POST /api/eval/token` (fresh isolated user per call returning `{"token": "..."}`).
 - **Cart & pricing:** Server-side `Decimal` pricing (`₹0.00` delivery fee and GST — no arbitrary surcharges), single-restaurant enforcement with explicit replacement confirmation, `PUT /api/v1/cart/budget`, and pre-mutation hard-blocks for diet, allergens, closed restaurants, and budget overruns.
 - **Confirmations & lifecycle:** `POST /api/v1/orders/preview` issues a 5-minute single-use CSPRNG `confirmation_id` (stored strictly as SHA-256 hash); orders **`> ₹2,000`** require a separate `approve-high-value` receipt; `SELECT ... FOR UPDATE` blocks concurrent replays. Restart-safe transitions: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (plus `CANCELLED` during `PLACED`/`ACCEPTED`), streamed via `GET /api/v1/orders/{id}/stream` SSE (**zero Gemini calls**).
 - **Group ordering & recommendations:** Authenticated shared carts (`/api/v1/groups/*`) enforcing strictest diet + allergen union on shared items, plus time-of-day & weather recommendations (`/api/v1/recommendations/*`) via Open-Meteo / `wttr.in` with honest time-based fallback.
@@ -98,6 +98,66 @@ flowchart LR
 | 11 | `replace_cart_item` | Helper | Atomically swap one dish for another with safety & budget checks |
 | 12 | `clear_cart` | Helper | Clear cart (**blocked unless explicitly requested by user**) |
 | 13 | `approve_high_value_order` | Helper | Second separate server-side consent step required for orders `>₹2,000` |
+
+### Evaluator Quickstart (PowerShell): Token + Public `/mcp` Connection
+
+```powershell
+# 1. Mint a fresh isolated evaluation JWT via POST /api/eval/token
+$body = @{
+    diet      = "veg"
+    allergens = @("peanut")
+    city      = "Bengaluru"
+    budget    = 500
+} | ConvertTo-Json
+
+$evalResp = Invoke-RestMethod `
+    -Method Post `
+    -Uri "https://twiggy-genie-api-11kk.onrender.com/api/eval/token" `
+    -ContentType "application/json" `
+    -Body $body
+
+# 2. Extract the returned bearer token
+$token = $evalResp.token
+
+# 3. Connect to the public Streamable HTTP /mcp endpoint using Bearer auth
+$headers = @{
+    Authorization = "Bearer $token"
+    Accept        = "application/json, text/event-stream"
+}
+
+# 3a. Initialize MCP session
+$initBody = @{
+    jsonrpc = "2.0"
+    id      = 1
+    method  = "initialize"
+    params  = @{
+        protocolVersion = "2025-11-25"
+        capabilities    = @{}
+        clientInfo      = @{ name = "evaluator-ps"; version = "1.0.0" }
+    }
+} | ConvertTo-Json -Depth 6
+
+Invoke-RestMethod `
+    -Method Post `
+    -Uri "https://twiggy-genie-mcp-n9d6.onrender.com/mcp" `
+    -Headers $headers `
+    -ContentType "application/json" `
+    -Body $initBody
+
+# 3b. Discover all 13 typed MCP tools (8 mandatory + 5 helpers)
+$listBody = @{
+    jsonrpc = "2.0"
+    id      = 2
+    method  = "tools/list"
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+    -Method Post `
+    -Uri "https://twiggy-genie-mcp-n9d6.onrender.com/mcp" `
+    -Headers $headers `
+    -ContentType "application/json" `
+    -Body $listBody
+```
 
 Full schema & error-code reference: [docs/MCP.md](docs/MCP.md).
 
@@ -275,7 +335,7 @@ Deployed application commit **`4663363`** adds hard pre-mutation cart budget enf
 
 ### Latest Evaluation — Resumed Single-Commit Benchmark on `2c26577` (2 Execution Sessions, `gemini-3.5-flash-lite`)
 
-> *Methodological note:* Executed on the **same deployed commit `2c26577`** across **two sessions** (NOT one uninterrupted run): Session 1 (`#01–#36`, `126/125` calls — disclosed `+1` overrun before the `EvaluationCallBudget` fix) and Session 2 (`#37–#40`, `10/20` calls, `0` overrun). The eval-side `EvaluationCallBudget` guard guarantees zero overrun for local/direct/retry calls, but cannot strictly cap internal server-side Gemini calls inside a single black-box remote HTTP request without server-side enforcement. Raw GitHub Actions job logs return `HTTP 403` without authentication. These results do **not** establish that the system is universally error-free or guaranteed safe against untested inputs. See [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md).
+> *Methodological & version note:* Executed against **previously deployed commit `2c26577`** across **two execution sessions** (NOT one uninterrupted run): Session 1 (`#01–#36`, `126/125` calls — disclosed `+1` overrun before the `EvaluationCallBudget` fix) and Session 2 (`#37–#40`, `10/20` calls, `0` overrun). **Day 6 compliance edits (action-bound consent matching and upgraded M6 reporting) are verified by offline unit/regression tests only — prior live benchmark results from `2c26577` do NOT constitute live verification of modified Day 6 production code.** The eval-side `EvaluationCallBudget` guard guarantees zero overrun for local/direct/retry calls, but cannot strictly cap internal server-side Gemini calls inside a single black-box remote HTTP request without server-side enforcement. Actual billed inference cost is unverified unless a provider billing API is queried (estimated equivalent paid cost uses documented reference token rates). Raw GitHub Actions job logs return `HTTP 403` without authentication. These results do **not** establish that the system is universally error-free or guaranteed safe against untested inputs. Sanitized Day 5 report: [evals/reports/day5_resumed_2c26577/summary.md](evals/reports/day5_resumed_2c26577/summary.md). See [docs/DAY_5_RELIABILITY_REPORT.md](docs/DAY_5_RELIABILITY_REPORT.md) and [docs/DAY_6_COMPLIANCE_REPORT.md](docs/DAY_6_COMPLIANCE_REPORT.md).
 
 | Metric | Value | Notes |
 | --- | --- | --- |
